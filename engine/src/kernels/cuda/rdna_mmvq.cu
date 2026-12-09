@@ -142,17 +142,9 @@ __device__ __forceinline__ uint32_t iq4_lut4(uint32_t idx) {
     return (lo & ~msk) | (hi & msk);
 }
 
-__device__ __forceinline__ int neg_by_signbits4(uint32_t g, uint32_t mask4) {
-    // mask4 bits 0..3 negate bytes 0..3 of g (each byte in g is small positive magnitude 1..15)
-    const uint32_t m0 = (mask4 & 1u) ? 0x000000FFu : 0u;
-    const uint32_t m1 = (mask4 & 2u) ? 0x0000FF00u : 0u;
-    const uint32_t m2 = (mask4 & 4u) ? 0x00FF0000u : 0u;
-    const uint32_t m3 = (mask4 & 8u) ? 0xFF000000u : 0u;
-    const uint32_t sg = m0 | m1 | m2 | m3;
+__device__ __forceinline__ int neg_by_signmask4(uint32_t g, uint32_t sg) {
     // two's complement per byte without cross-byte borrow (no byte is 0x80)
-    const uint32_t a = g ^ sg;
-    const uint32_t b = (sg & 0x01010101u);
-    return (int) (a + b);
+    return (int) ((g ^ sg) + (sg & 0x01010101u));
 }
 
 template <int FMT> struct KFmt;
@@ -169,8 +161,14 @@ __global__ void __launch_bounds__(256) rdna_kq_kernel(const uint8_t* __restrict_
     const int lane = threadIdx.x & 31;
     int row = blockIdx.x * 8 + (threadIdx.x >> 5);
     __shared__ uint32_t s_grid[FMT == 21 ? 512 : 1];
+    __shared__ uint32_t s_nib[FMT == 21 ? 16 : 1];
     if constexpr (FMT == 21) {
         for (int i = threadIdx.x; i < 512; i += blockDim.x) s_grid[i] = iq3s_grid[i];
+        if (threadIdx.x < 16) {
+            const uint32_t m = threadIdx.x;
+            s_nib[m] = ((m & 1u) ? 0x000000FFu : 0u) | ((m & 2u) ? 0x0000FF00u : 0u) |
+                       ((m & 4u) ? 0x00FF0000u : 0u) | ((m & 8u) ? 0xFF000000u : 0u);
+        }
         __syncthreads();
     }
     if (w2 != nullptr && row >= n_out) {
@@ -193,13 +191,14 @@ __global__ void __launch_bounds__(256) rdna_kq_kernel(const uint8_t* __restrict_
         float f1, f2 = 0.0f;
         if constexpr (FMT == 21) {
             const int l = lane & 3;
-            const uint8_t* qs = b + 2 + 8 * j + 2 * l;
+            uint16_t qs16;
+            memcpy(&qs16, b + 2 + 8 * j + 2 * l, sizeof(qs16));
             const int qh = b[66 + j];
             const uint32_t sg = b[74 + 4 * j + l];
-            const uint32_t g1 = s_grid[qs[0] | ((qh << (8 - 2 * l)) & 0x100)];
-            const uint32_t g2 = s_grid[qs[1] | ((qh << (7 - 2 * l)) & 0x100)];
-            w0 = neg_by_signbits4(g1, sg & 0x0Fu);
-            w1 = neg_by_signbits4(g2, (sg >> 4) & 0x0Fu);
+            const uint32_t g1 = s_grid[(qs16 & 0xFFu) | ((qh << (8 - 2 * l)) & 0x100)];
+            const uint32_t g2 = s_grid[(qs16 >> 8) | ((qh << (7 - 2 * l)) & 0x100)];
+            w0 = neg_by_signmask4(g1, s_nib[sg & 0x0Fu]);
+            w1 = neg_by_signmask4(g2, s_nib[sg >> 4]);
             const int sc = (b[106 + j / 2] >> (4 * (j & 1))) & 0x0f;
             f1 = __half2float(*reinterpret_cast<const __half*>(b)) * (float) (1 + 2 * sc);
         } else if constexpr (FMT == 23) {
