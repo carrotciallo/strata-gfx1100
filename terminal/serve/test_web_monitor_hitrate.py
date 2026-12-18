@@ -56,14 +56,5 @@ class WebTable(unittest.TestCase):
         self.assertRegex(html, r'<th class="num" id="req-hit"[^>]*>VRAM hit rate</th>')
 
 
-class AppTable(unittest.TestCase):
-    def test_the_app_monitor_shows_the_column_only_with_a_reading(self):
-        src = (ROOT.parent / "app" / "host" / "src" / "screens" / "Monitor.tsx").read_text(encoding="utf-8")
-        self.assertIn("const anyHit = requests.some(r => hasReading(r.hitRate));", src)
-        self.assertRegex(src, r'\{tr\(anyHit \? <th className="num"[^>]*>\{tr\("VRAM hit rate"\)\}</th> : null\)\}')
-        self.assertRegex(src, r"\{tr\(anyHit \? <td className=\"num\">\{tr\(hasReading\(r\.hitRate\)")
-        self.assertIn("colSpan={(multipleModels ? 9 : 8) - (anyHit ? 0 : 1)}", src)
-
-
 if __name__ == "__main__":
     unittest.main()

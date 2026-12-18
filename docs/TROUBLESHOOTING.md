@@ -57,7 +57,7 @@ replaced (one generation, about 210 MiB). Source-checkout engines use a separate
 (#670). It is described in [source setup](SOURCE_INSTALL.md).
 
 **On a Mac: "Strata is damaged and can't be opened", "cannot be opened", or "unidentified developer".**
-Check first that the download is for Apple Silicon and that macOS is 15 or newer ([Mac installation](MAC.md#the-desktop-app-and-strata-launch-on-a-mac)).
+Check first that the download is for Apple Silicon and that macOS is 15 or newer (Mac installation).
 Nothing is wrong with the file if the message is only about the developer: macOS marks everything a browser downloads, and
 only lets a marked program run if Apple has checked it. Strata's release builds are checked by Apple ("notarised"): drag
 Strata onto Applications and open it; the first time, macOS asks "Are you sure you want to open it?" and you press Open. A
@@ -73,7 +73,7 @@ System Settings > Privacy & Security and press "Open Anyway" next to the message
 file you downloaded from the official release; a warning alone does not show that a file is safe or intact. Installs made
 with `curl ... | sh` carry no mark and need none of this. To see which kind you have: `spctl -a -vv /Applications/Strata.app`
 answers "accepted" and "Notarized Developer ID" for a notarised build. How the builds are signed is in
-[Mac packaging](../tools/packaging/mac/README.md).
+Mac packaging.
 
 **The Linux AppImage does not open.**
 Make the downloaded file executable. It may need FUSE 2 (`libfuse2` on Ubuntu 22.04, `libfuse2t64` on newer Ubuntu;
@@ -122,7 +122,7 @@ on top (a fragmented machine spent minutes compacting memory, #771); `STRATA_NO_
 
 **The NVIDIA driver is too old.**
 Use the driver required by the engine package. CUDA 13 needs driver 580 or newer; older cards use the
-[CUDA 12 route](OLDER_GPUS.md). Update it (NVIDIA App or [nvidia.com/drivers](https://www.nvidia.com/drivers)), restart the
+CUDA 12 route. Update it (NVIDIA App or [nvidia.com/drivers](https://www.nvidia.com/drivers)), restart the
 PC if needed, then open the app or rerun `strata launch`.
 
 **Port 8080 is already in use, or I changed a running model's settings.**

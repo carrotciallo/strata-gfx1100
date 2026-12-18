@@ -95,22 +95,6 @@ class LauncherAndEngineAgree(unittest.TestCase):
         self.assertEqual(LS.safe_inkling_kv(None, "cuda"), (None, False))
         self.assertEqual(LS.safe_inkling_kv("", "hip"), (None, False))
 
-    def test_the_engine_rule_and_the_start_up_line_exist_in_the_sources(self):
-        hpp = (REPO / "engine/include/strata/core/ink_kv_rule.hpp").read_text(encoding="utf-8")
-        self.assertIn("ink_kv_auto_rule", hpp)
-        self.assertIn("ink_kv_choice_line", hpp)
-        self.assertIn('"[kv] "', hpp)
-        # every backend that decides auto calls the one rule and prints the line
-        for rel in ("cuda/ink_cuda_backend.cu", "hip/ink_hip_backend.hip.cpp", "sycl/ink_sycl_backend.cpp", "metal/ink_metal_backend.mm"):
-            src = (REPO / "engine/src/inkling2" / rel).read_text(encoding="utf-8")
-            self.assertIn("ink_kv_auto_rule", src, rel)
-            self.assertIn("ink_kv_choice_line", src, rel)
-        # ink_main no longer sets FP8 at 16 slots for every backend (it made a Mac and an Intel card take FP8 by the back door)
-        main = (REPO / "engine/src/inkling2/ink_main.cpp").read_text(encoding="utf-8")
-        self.assertNotIn("cfg.bopts.kv_dtype_auto && cfg.bopts.parallel >= 16", main)
-        # the 0.2.23 AMD switches are still read
-        hip = (REPO / "engine/src/inkling2/hip/ink_hip_backend.hip.cpp").read_text(encoding="utf-8")
-        self.assertIn("STRATA_HIP_KV_FP8_SMALL", hip)
 
 
 if __name__ == "__main__":

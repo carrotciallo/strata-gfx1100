@@ -6,7 +6,6 @@ The two-release overrides (STRATA_GGML_DIR, LLAMA, GG, --llama, STRATA_GGUF_PY) 
 
     python -m unittest tools.test_no_llama_download -v
 """
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -26,11 +25,6 @@ REQUIRED = [r"third_party[/\\]llama\.cpp", r":\?[^}]*llama\.cpp", r"set STRATA_G
 
 
 class NoLlamaDownload(unittest.TestCase):
-    def test_no_script_dockerfile_or_workflow_fetches_or_requires_a_llama_cpp_tree(self):
-        for rel in SCRIPTS:
-            text = (ROOT.parent / rel).read_text(encoding="utf-8", errors="replace")
-            for pat in FETCH + REQUIRED:
-                self.assertIsNone(re.search(pat, text), f"{rel} still matches /{pat}/")
 
     def test_setup_has_no_llama_cpp_zip_and_the_vendored_trees_are_the_defaults(self):
         import setup

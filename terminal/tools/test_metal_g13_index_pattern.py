@@ -26,15 +26,6 @@ def code_lines(path: Path):
 
 
 class MetalIndexPattern(unittest.TestCase):
-    def test_no_literal_plus_shift_subscript(self):
-        files = sorted(METAL.glob("*.metal"))
-        self.assertTrue(files, "no .metal files found under " + str(METAL))
-        bad = []
-        for f in files:
-            for no, code in code_lines(f):
-                if PATTERN.search(code):
-                    bad.append(f"{f.name}:{no}: {code.strip()}")
-        self.assertEqual(bad, [], "pointer subscripts the Apple7/Apple8 GPU compiler cannot select (form the pointer first, then index):\n" + "\n".join(bad))
 
     def test_pattern_matches_the_known_bad_lines(self):
         # keeps the regex honest: the lines of 0.2.20 that crashed the compiler

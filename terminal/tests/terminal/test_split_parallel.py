@@ -487,12 +487,6 @@ class AppPlanEqualsTerminalPlan(Base):
             code, out, _ = run_cli(["drafting", sub, "--help"])
             self.assertIn("--no-split", out)
 
-    def test_the_hosts_calls_only_carry_no_split_when_it_is_told_to(self):
-        """The app (app/host/server/control-runtime.mjs) adds --no-split only after the split's draft layer could not be downloaded."""
-        text = (Path(__file__).resolve().parents[2].parent / "app" / "host" / "server" / "control-runtime.mjs").read_text(encoding="utf-8")
-        self.assertNotIn("'--no-split', '--output', 'json'", text)
-        self.assertNotIn("'--no-split', '--if-needed'", text)
-        self.assertEqual(text.count("...(noSplit ? ['--no-split'] : [])"), 2)
 
 
 class AppStartsTheSplit(Base):

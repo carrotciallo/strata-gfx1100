@@ -44,10 +44,6 @@ class TheNumbers(unittest.TestCase):
         for unknown in (0, None, -1, "x"):
             self.assertEqual(F.ram_keep_gib(unknown), 0, unknown)
 
-    def test_the_app_and_the_terminal_use_one_rule(self):
-        src = (TERMINAL.parent / "app" / "host" / "server" / "native-resources.mjs").read_text(encoding="utf-8")
-        self.assertIn("Math.min(8,Math.max(5,Math.ceil((Number(ram)||0)*.2)))", src)
-        self.assertEqual((F.RAM_KEEP_MIN_GIB, F.RAM_KEEP_MAX_GIB), (5, 8))
 
     def test_setup_still_writes_512_and_the_constant_says_so(self):
         i = F.GGUF_RUN_ARGS.index("--vram-reserve-mib")

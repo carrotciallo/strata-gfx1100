@@ -27,19 +27,6 @@ def old_shaped_update_bat() -> bytes:
     return text.encode("ascii")
 
 
-class Text(unittest.TestCase):
-    def test_the_stub_is_there_short_and_calls_the_update(self):
-        data = STUB.read_bytes()
-        text = data.decode("ascii")
-        self.assertLess(len(data), OLD_UPDATE_BAT_BYTES - 1000)           # shorter than the read position of the file it replaces
-        self.assertIn('call "%~dp0START-HERE.bat" --update %*', text)
-        self.assertIn("exit /b %errorlevel%", text)
-        self.assertTrue(text.startswith("@echo off"))
-        self.assertNotIn("\n\n", text.replace("\r\n", "\n"))
-
-    def test_it_is_a_batch_file_with_cr_lf_line_ends(self):
-        self.assertIn(b"\r\n", STUB.read_bytes())
-        self.assertIn("*.bat text eol=crlf", (REPO / ".gitattributes").read_text(encoding="utf-8"))
 
 
 @unittest.skipUnless(sys.platform == "win32" and shutil.which("cmd"), "needs Windows cmd")

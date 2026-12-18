@@ -99,8 +99,8 @@ picture). The rule is the same on NVIDIA and AMD.
 | `--vision cpu` / `--vision gpu` | choose the reader |
 
 - **AMD:** `strata-vision-hip` is the card's reader. If it cannot start, Strata uses the CPU reader ([AMD_HIP.md](AMD_HIP.md)).
-- **Mac:** pictures run on the GPU ([MAC.md](MAC.md)).
-- **Intel Arc:** an Arc with 24 GB or more keeps the CPU reader unless you pass `--vision gpu`. A Battlemage card (B580, B70) has pictures off until you pass `--vision on` ([INTEL.md](INTEL.md)).
+- **Mac:** pictures run on the GPU (MAC.md).
+- **Intel Arc:** an Arc with 24 GB or more keeps the CPU reader unless you pass `--vision gpu`. A Battlemage card (B580, B70) has pictures off until you pass `--vision on` (INTEL.md).
 
 More: [Images](DETAILS.md#images-vision).
 
@@ -176,7 +176,7 @@ experts from disk.
 
 Gyro runs on NVIDIA and AMD (experimental), on Intel Arc under Linux, and on Apple Silicon Macs. It reads pictures.
 On an RTX 3060 12 GB and an R9700, Gyro-M decodes 16 to 21% slower than Q2_0. Details, measurements and credit:
-[GYRO.md](GYRO.md). Intel Arc: [INTEL_ARC.md](INTEL_ARC.md). Mac: [MAC.md](MAC.md#gyro-s-and-gyro-m-agentionais-trellis-experts).
+[GYRO.md](GYRO.md). Intel Arc: INTEL_ARC.md. Mac: MAC.md.
 
 ```sh
 strata launch --family gyro --model Gyro-S

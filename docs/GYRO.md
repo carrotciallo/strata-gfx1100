@@ -98,7 +98,7 @@ so answers are bit for bit the same. A Tesla P100 (compute capability 6.0) runs 
 ## Intel Arc (SYCL)
 
 Gyro-S and Gyro-M run on Intel Arc cards on Linux, with the SYCL engine that setup builds from source
-([INTEL.md](INTEL.md)). Setup lists them for an Arc like for any card and warns, never refuses, when VRAM and RAM
+(INTEL.md). Setup lists them for an Arc like for any card and warns, never refuses, when VRAM and RAM
 together are short.
 
 **Tested by us:** one Arc A750 (8 GB, i915 driver) in a PC with a Ryzen 5 5600X (6 cores, AVX2) and 62 GB of RAM. It ran
@@ -166,7 +166,7 @@ about 24 GB of RAM for the expert arena.
 
 Apple Silicon Macs run Gyro-S and Gyro-M with Metal kernels (`engine/metal/kernels`), the same published files and the same
 Hadamard-folded pack. What a Mac needs, the measured speeds on a 32 GB Mac mini and what was checked are in
-[MAC.md](MAC.md#gyro-s-and-gyro-m-agentionais-trellis-experts). Setup:
+MAC.md. Setup:
 
 ```sh
 ./setup.sh --family gyro --model Gyro-S

@@ -568,11 +568,6 @@ class FamilyData(unittest.TestCase):
             self.assertEqual([n for n in notes if "on a Mac" in n.text or want in n.text], [], ram)             # 0.2.26.1: no Mac paragraph in the launcher
             self.assertEqual([n for n in notes if "Memory tier" in n.text or "cannot" in n.text.lower()], [], ram)       # none of the PC tier notices, no refusal
 
-    def test_the_mac_engine_says_it_in_plain_words_and_the_text_follows_the_constant(self):
-        src = (Path(__file__).resolve().parents[3] / "engine" / "src" / "ling32" / "metal" / "ling32_metal_main.cpp").read_text(encoding="utf-8")
-        self.assertIn(f"Ling runs best on a Mac with {ling32_family.metal_min_ram_words()} or more; with less memory it may not load or be very slow", src)
-        self.assertIn("std::atexit(loading_failed_note)", src)                          # the runtime's exit(4) is followed by the plain note
-        self.assertIn("g_loading = false;       // the model and the engine buffers are made", src)
 
     def test_the_release_is_one_word_in_the_shipped_sources_file(self):
         import json as _json

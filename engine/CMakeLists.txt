@@ -25,17 +25,6 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strata_gpu_engine.cmake)    # the GPU 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/mgpu.cmake)        # strata_mgpu: the shared multi-GPU layer (topology probe, planner, transports), P0
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/comm.cmake)        # strata_comm: expert-parallel dispatch, one copy per card (STRATA_UNIEP_MULTICAST), tests
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/bridge.cmake)      # strata_bridge: the hybrid cache translator (.strata-bridge), opt-in library + tests
-# EXPERIMENTAL: the Intel Arc engine, the SYCL port in sycl/ (PR #423; icpx + oneMKL, docs/INTEL_ARC.md). It is its
-# own project that takes the unported sources from src/; with this on, nothing below is configured.
-option(STRATA_ENABLE_SYCL "EXPERIMENTAL: build the Intel Arc (SYCL) engine from sycl/ - docs/INTEL_ARC.md" OFF)
-if(STRATA_ENABLE_SYCL)
-  if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
-    message(FATAL_ERROR "STRATA_ENABLE_SYCL is a separate backend; leave STRATA_ENABLE_CUDA and STRATA_ENABLE_HIP off")
-  endif()
-  message(WARNING "STRATA_ENABLE_SYCL: the Intel Arc engine is experimental (community port, docs/INTEL_ARC.md)")
-  add_subdirectory(sycl)
-  return()
-endif()
 add_compile_definitions(STRATA_VERSION="${PROJECT_VERSION}")
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strata_symbols.cmake)   # -DSTRATA_KEEP_SYMBOLS=ON: host debug information, same machine code (release scripts keep the symbol files)
 # issue #31: release builds keep a PDB beside the exe (not shipped in it), so a minidump from a stalled engine can
@@ -417,11 +406,6 @@ if(STRATA_BUILD_TESTS)
   add_executable(ink_chunk_test tests/core/ink_chunk_test.cpp)
   target_include_directories(ink_chunk_test PRIVATE include)
   add_test(NAME ink_chunk_test COMMAND ink_chunk_test)
-  add_test(NAME ink_sm120a_cmake COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/ink_sm120a_test.cmake)
-  # the SYCL runner's memory need per slot and the most --parallel a card holds, checked before it allocates (no GPU)
-  add_executable(ink_sy_fit_test tests/core/ink_sy_fit_test.cpp)
-  target_include_directories(ink_sy_fit_test PRIVATE src/inkling2/sycl)
-  add_test(NAME ink_sy_fit_test COMMAND ink_sy_fit_test)
   # #6779: the host sampler's top-K selection (one pass) leaves exactly what partial_sort left, ties included (no GPU)
   add_executable(ink_sample_topk_test tests/core/ink_sample_topk_test.cpp)
   target_include_directories(ink_sample_topk_test PRIVATE include src/inkling2)

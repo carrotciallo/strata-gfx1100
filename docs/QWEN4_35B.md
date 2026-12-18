@@ -92,7 +92,7 @@ prompt answered its needle correctly after reading 560,694 new tokens at 2,883 t
 decode.  480,822-token prompt: 4,583 tok/s, 87 s.  94,518-token prompt: 6,327 tok/s, 15 s.  Pinned K/V for the full
 context is 3.09 GiB.
 
-Raw report: [2026-12-03-qwen4-35b-a3b-3x-v100](bench-results/2026-12-03-qwen4-35b-a3b-3x-v100/README.md).
+Raw report: 2026-12-03-qwen4-35b-a3b-3x-v100.
 
 ## 5. Not yet
 
@@ -117,8 +117,8 @@ suite unless marked "concurrency" (8 simultaneous 128-token requests through `/v
 | 2x V100 | 101.7 tok/s (TTFT 0.28 s) | 2,548 tok/s (1.61 s) | 4,083 tok/s (3.98 s) | 96.7 tok/s |
 | 1x V100 | 77.8 tok/s | 2,498 tok/s | 2,606 tok/s | 81.0 tok/s |
 
-Raw reports: [2x V100](bench-results/2026-12-03-qwen4-35b-a3b-2x-v100/README.md),
-[1x V100](bench-results/2026-12-03-qwen4-35b-a3b-1x-v100/README.md).
+Raw reports: 2x V100,
+1x V100.
 
 ### Parallel streams (3x V100)
 
@@ -233,8 +233,8 @@ Measured (standard suite, c=1, 256K ctx, int8; MTP vs no MTP):
 Draft acceptance is 40.3% at `--spec 4` (129 drafts, 52 accepted in the smoke request).  Decode-heavy work wins;
 long prompts pay a few percent for the verify windows.
 
-Raw reports: [2x MTP](bench-results/2026-12-03-qwen4-35b-a3b-2x-v100-mtp/README.md),
-[1x MTP](bench-results/2026-12-03-qwen4-35b-a3b-1x-v100-mtp/README.md).
+Raw reports: 2x MTP,
+1x MTP.
 
 ### Explicit standalone MTP sidecars, manual BF16 fetch, and Dec 7 (`1207`) notes
 
@@ -430,7 +430,7 @@ Control packs it with `python terminal/tools/qwen4_mtp_rt.py --gguf <file> --out
 beside it: no sidecar download, about 0.5 GB on disk and 545 to 576 MiB of VRAM.  The start line is `--mtp mtp-rt-blk40 --spec 3 --spec-min-p 0.5`.
 
 **Measured** (R9700 32 GB, gfx1201, all 10,240 experts in VRAM, `--kv fp16`, `--spec 3`; community report
-[bench-results/2026-12-06-community-r9700-qwen4-35b-a3b-ista-gsq-rco](bench-results/2026-12-06-community-r9700-qwen4-35b-a3b-ista-gsq-rco/README.md),
+bench-results/2026-12-06-community-r9700-qwen4-35b-a3b-ista-gsq-rco,
 rik150188 / AI Run Lab, #8499; median short-chat decode, tok/s, with the drafter from the file; the card also drove a desktop):
 
 | File | No MTP | MTP, `--spec 3` | Engine VRAM, no MTP / MTP |

@@ -2,9 +2,7 @@
 
 It said "a 1 GB file"; dflash2.safetensors is 0.55 GB (551,600,700 bytes). The size now comes from inkling_fit.DFLASH2_GB, the number the plans and the download lines use.
 """
-import re
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 
 from strata_cli.launch import screens
@@ -22,10 +20,6 @@ class DraftingHelp(unittest.TestCase):
         self.assertNotIn("1 GB file", text)
         self.assertAlmostEqual(inkling_fit.DFLASH2_GB, 0.552, places=3)
 
-    def test_the_app_says_the_same(self):
-        source = (Path(__file__).resolve().parents[3] / "app" / "host" / "server" / "native-control.mjs").read_text(encoding="utf-8")
-        self.assertIn("a 0.55 GB file (dflash2.safetensors)", source)
-        self.assertIsNone(re.search(r"a 1 GB file \(dflash2", source))
 
 
 if __name__ == "__main__":

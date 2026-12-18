@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -218,22 +217,6 @@ class TestGfx1150IgpuResolution6606(unittest.TestCase):
         self.assertEqual(chosen.variant, "igpu")
 
 
-class TestServerIntelSamplingKeys6610(unittest.TestCase):
-    def test_server_intel_sampling_keys_accepts_keywords_subprocess(self):
-        code = (
-            "import sys; "
-            f"sys.path.insert(0, {str(REPO_ROOT / 'engine' / 'sycl' / 'serve')!r}); "
-            "import server_intel; "
-            "server_intel.install_logprobs(); "
-            "out = server_intel.S.StrataEngine.sampling_keys({'temperature': 0.5, 'logprobs': True, 'top_logprobs': 3}, hy4=False, inkling=False); "
-            "out_h = server_intel.S.StrataEngine.sampling_keys({'temperature': 0.5}, hy4=True); "
-            "out_i = server_intel.S.StrataEngine.sampling_keys({'temperature': 0.5}, inkling=True); "
-            "assert 'logprobs=3' in out and 'temperature=0.5' in out_h and 'temperature=0.5' in out_i, (out, out_h, out_i); "
-            "print('OK', out)"
-        )
-        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
-        self.assertEqual(done.returncode, 0, msg=done.stderr + done.stdout)
-        self.assertIn("OK", done.stdout)
 
 
 if __name__ == "__main__":

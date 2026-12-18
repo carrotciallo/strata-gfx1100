@@ -10,7 +10,7 @@ Intel Arc needs prepared model files. Keep the data volume to reuse downloads an
 > [From the older image](#from-the-older-image) · [Build it yourself](#build-it-yourself)
 
 Docker on a **Mac** has no access to the Mac's graphics chip (no Metal): use the Mac app or the Terminal
-([MAC.md](MAC.md), [TERMINAL_LAUNCH.md](TERMINAL_LAUNCH.md)). Docker Desktop on **Windows** passes NVIDIA cards through
+(MAC.md, [TERMINAL_LAUNCH.md](TERMINAL_LAUNCH.md)). Docker Desktop on **Windows** passes NVIDIA cards through
 (WSL 2) but not Radeon or Arc cards; on Windows use the native app for supported NVIDIA or AMD cards. Intel Arc has no native Windows engine; follow the Linux guide.
 
 ## Which image for which card
@@ -110,7 +110,7 @@ To print the key you made: `echo` it before you start (it is in your shell histo
 Strata's downloader prepares NVIDIA and AMD cards. For an Arc card the container **uses prepared model files**: the model's
 GGUF files in a folder you mount (`-v /srv/gguf/IQ3_S:/models:ro` and `-e MODEL_PATH=/models`), and the prepared pack and MTP
 layer in the data volume (`/data/Strata-data/packs/<model>` and `/data/Strata-data/mtp/rt`, made by the Intel installer on
-this or another computer, see [INTEL.md](INTEL.md)). Without them the container tells you which file is missing and stops.
+this or another computer, see INTEL.md). Without them the container tells you which file is missing and stops.
 Nothing is downloaded or prepared for Arc inside the container. Arc B-series cards (xe driver) stream the experts from the
 GGUF files, so the GGUF folder should be on a fast SSD.
 
@@ -398,7 +398,7 @@ driver 575.51). The picture reader comes with it: it is built for the same archi
 only PTX), and `--build-arg BUILD_VISION=0` leaves it out for a text-only package. The CUDA 12 reader was checked on a Tesla P40 (sm_61,
 driver 580.178.04) on 2026-11-15: with `--tower own` it loaded on the card and read one 1,024-token picture in 12.6 s, and on a Tesla P100
 (sm_60) and a Tesla V100 (sm_70) on 2026-11-16, where the image also served a model and answered a picture over its API. For AMD and Intel
-builds from source see [AMD_HIP.md](AMD_HIP.md) and [INTEL.md](INTEL.md); then package the result
+builds from source see [AMD_HIP.md](AMD_HIP.md) and INTEL.md; then package the result
 with `tools/packaging/package_engine.py` and use `tools/docker/build.sh`.
 
 ## Publishing the images (for maintainers)

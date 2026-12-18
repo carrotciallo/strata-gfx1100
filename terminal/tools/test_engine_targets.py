@@ -104,13 +104,6 @@ class EngineTargetsRealNinja(unittest.TestCase):
 
 
 class ScriptsUseTheHelper(unittest.TestCase):
-    def test_the_cuda_linux_scripts_ask_the_build_tree(self):
-        for rel, cmake in SCRIPTS.items():
-            text = (ROOT.parent / rel).read_text(encoding="utf-8")
-            self.assertNotIn("--target strata strata_kq", text, rel)
-            self.assertIn('. "$repo/tools/packaging/engine_targets.sh"', text, rel)
-            self.assertIn(f'targets=$(engine_targets {cmake} "$build")', text, rel)
-            self.assertIn('--target $targets', text, rel)
 
     def test_the_helper_is_lf(self):
         self.assertNotIn(b"\r", HELPER.read_bytes())

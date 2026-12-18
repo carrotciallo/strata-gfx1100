@@ -242,12 +242,6 @@ endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/hip/CMakeLists.txt" AND STRATA_ENABLE_HIP)
   add_subdirectory(hip)
 endif()
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/metal/CMakeLists.txt" AND APPLE)
-  add_subdirectory(metal)
-endif()
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sycl/CMakeLists.txt" AND STRATA_ENABLE_SYCL)
-  add_subdirectory(sycl)
-endif()
 
 # Q1-13 .strata v1.1 fixture parity test
 if(EXISTS "${_ink_engine_root}/tests/quant/strata_v1_1_inkling2_test.cpp")

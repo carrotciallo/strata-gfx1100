@@ -97,25 +97,6 @@ class OfferedBuilds(unittest.TestCase):
                 for backend in ("cuda", "hip", "sycl"):
                     self.assertFalse(F.package_has_program(F.STRATA_PROGRAM, backend), (holds, backend))
 
-    def test_the_table_is_what_the_packaging_scripts_build(self):
-        # THE packaging switch of the one-engine decision (owner 2026-12-14, AMD 2026-12-16): package_engine.Q4LITE_PACKAGE_BACKENDS, the Control's Q4LITE_BACKENDS and PACKAGE_PROGRAMS name the same backends (none),
-        # and no packaging script builds the host any more.
-        sys.path.insert(0, str(REPO / "tools" / "packaging"))
-        import package_engine as PE  # noqa: E402
-        with_host = tuple(b for b in BACKENDS if F.STRATA_PROGRAM in F.PACKAGE_PROGRAMS[b])
-        self.assertEqual(with_host, ())
-        self.assertEqual(tuple(PE.Q4LITE_PACKAGE_BACKENDS), with_host)
-        self.assertEqual(tuple(F.Q4LITE_BACKENDS), with_host)
-        self.assertEqual(PE.Q4LITE_PROGRAM, F.STRATA_PROGRAM)
-        for backend, names in SCRIPTS.items():
-            for n in names:
-                text = (REPO / "tools" / "packaging" / n).read_text(encoding="utf-8")
-                self.assertIsNone(BUILDS_HOST.search(text), f"{n}: a {backend} script builds strata-q4-lite")
-        for gone in ("build_sycl_port_linux.sh", "build_sycl_port_windows.py"):          # deleted in 0.2.34 (git keeps them)
-            self.assertFalse((REPO / "tools" / "packaging" / gone).exists(), gone)
-        self.assertEqual(F.PACKAGE_PROGRAMS["metal"], (F.GGUF_PROGRAM,))                                  # a Mac runs the tiers on `strata` (converted at install)
-        self.assertEqual(F.PACKAGE_PROGRAMS["cuda"], (F.GGUF_PROGRAM,))
-        self.assertEqual(F.PACKAGE_PROGRAMS["sycl"], (F.GGUF_PROGRAM,))
 
     def test_the_catalog_rows_follow_the_backend_of_the_pc(self):
         profiles = {"nvidia": hw("nvidia", "RTX 4090", 24.0), "amd": hw("amd", "RX 7900 XTX", 24.0), "mac": hw("apple", "Apple M4 Max", ram=64.0, mac=True), "intel": hw("intel", "Arc B580", 12.0)}

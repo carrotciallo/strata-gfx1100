@@ -29,20 +29,7 @@ class Hy4HandBuildLines(unittest.TestCase):
         self.assertIn("hy4_cpu_experts.cpp", names)
         self.assertIn("hy4_cpu_k512.cpp", names)
 
-    def test_every_host_source_of_the_target_is_compiled_by_each_hand_written_build(self):
-        names = target_host_sources()
-        for path in HAND_BUILDS:
-            text = path.read_text(encoding="utf-8")
-            for name in names:
-                self.assertIn(name, text, f"{path.relative_to(REPO)} does not compile {name}, which the CMake target builds")
 
-    def test_the_k512_object_is_linked_not_only_compiled(self):
-        for path in HAND_BUILDS:
-            text = path.read_text(encoding="utf-8")
-            if path.suffix == ".sh" and path.name == "build_hy4_hip_linux.sh":
-                self.assertIn("hy4_cpu_k512.cpp", text)             # its loop compiles every listed file into objs[] that the link line takes
-            else:
-                self.assertGreaterEqual(text.count("hy4_cpu_k512.o"), 2, f"{path.name}: the object is made but never listed for the link")
 
 
 if __name__ == "__main__":

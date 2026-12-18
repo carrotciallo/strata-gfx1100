@@ -5,8 +5,6 @@ choice honest once the package exists: an Arc PC (found by its PCI vendor, with 
 and the recipe that makes it carries the checks that a clean PC needs."""
 from __future__ import annotations
 
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -123,20 +121,7 @@ class ArcChoice(unittest.TestCase):
 class Recipe(unittest.TestCase):
     SCRIPT = ROOT.parent / "tools" / "packaging" / "build_sycl_linux.sh"
 
-    def test_the_recipe_exists_and_is_valid_shell(self):
-        self.assertTrue(self.SCRIPT.is_file())
-        sh = shutil.which("sh")
-        if sh:
-            self.assertEqual(subprocess.run([sh, "-n", str(self.SCRIPT)], capture_output=True).returncode, 0)
 
-    def test_the_recipe_bundles_the_runtime_and_checks_a_clean_start(self):
-        text = self.SCRIPT.read_text(encoding="utf-8")
-        for needed in ("collect_libs.py", "libur_adapter_level_zero", "libur_adapter_opencl", "patchelf --set-rpath",
-                       "package_engine.py --verify", "binary_deps.py", "env -i", "--version", "--backend sycl", "intel-arc"):
-            self.assertIn(needed, text)
-        self.assertLess(text.index("symbols_keep elf"), text.index("patchelf --set-rpath"),
-                        "#7663: symbols_keep (objcopy --strip-debug) must run before patchelf so .dynstr stays mapped in PT_LOAD")
-        self.assertNotIn("\r", text, "a shell script with CRLF endings does not run on Linux")
 
     def test_a_sycl_package_needs_an_arch_tag_and_only_linux(self):
         with tempfile.TemporaryDirectory() as t:

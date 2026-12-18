@@ -40,15 +40,6 @@ class BundledSystemLibraries(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(notice_of(name).is_file(), name)
 
-    def test_every_bundle_system_name_in_a_package_script_has_a_notice(self):
-        seen = 0
-        for p in scripts():
-            for m in BUNDLE_SYSTEM.finditer(p.read_text(encoding="utf-8", errors="replace")):
-                name = next(g for g in m.groups() if g)
-                seen += 1
-                with self.subTest(script=p.name, library=name):
-                    self.assertTrue(notice_of(name).is_file(), "%s bundles %s: tools/packaging/notices/%s is missing" % (p.name, name, notice_of(name).name))
-        self.assertGreaterEqual(seen, 1)           # build_sycl_linux.sh names libz.so.1
 
     def test_a_script_that_bundles_one_packs_the_notices_too(self):
         for p in scripts():
@@ -57,17 +48,6 @@ class BundledSystemLibraries(unittest.TestCase):
                 with self.subTest(script=p.name):
                     self.assertIn("--include 'licenses/*'", text)
 
-    def test_a_script_with_collect_libs_packs_the_notices_of_the_built_in_list(self):
-        """libatomic.so.1 and libgomp.so.1 are bundled by collect_libs.py without any flag (BUNDLE_FROM_SYSTEM): whatever packs its output
-        has to pass --include 'licenses/*', or the copy ships without its notice (#7189: strata-inkling needs libgomp.so.1)."""
-        seen = 0
-        for p in scripts():
-            text = p.read_text(encoding="utf-8", errors="replace")
-            if "collect_libs.py" in text and "package_engine.py --src" in text and "--tree" not in text:
-                seen += 1
-                with self.subTest(script=p.name):
-                    self.assertIn("--include 'licenses/*'", text)
-        self.assertGreaterEqual(seen, 2)           # build_cuda_linux.sh, build_cuda_linux_aarch64.sh, build_sycl_linux.sh
 
     def test_every_package_in_the_source_dockerfile_packs_the_notices(self):
         text = (PACK.parent / "docker" / "Dockerfile.src").read_text(encoding="utf-8")

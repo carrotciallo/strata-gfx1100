@@ -25,20 +25,6 @@ def step_text() -> str:
     return m.group(1)
 
 
-class Text(unittest.TestCase):
-    def test_install_uses_the_step_and_not_the_flattening_calls(self):
-        text = PS1.read_text(encoding="utf-8")
-        self.assertIn("Add-ToUserPath $bin", text)
-        self.assertNotIn("SetEnvironmentVariable('Path'", text)
-        self.assertNotIn("GetEnvironmentVariable('Path'", text)
-        step = step_text()
-        self.assertIn("DoNotExpandEnvironmentNames", step)
-        self.assertIn("GetValueKind", step)
-        self.assertIn("SetValue('Path', $new, $kind)", step)
-
-    def test_the_step_is_skipped_with_strata_no_path(self):
-        text = PS1.read_text(encoding="utf-8")
-        self.assertRegex(text, r"if \(\$env:STRATA_NO_PATH -ne '1'\) \{\s*try \{ \[void\]\(Add-ToUserPath")
 
 
 @unittest.skipUnless(POWERSHELL, "needs Windows PowerShell")

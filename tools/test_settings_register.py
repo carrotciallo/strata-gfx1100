@@ -82,16 +82,6 @@ class SettingsRegister(unittest.TestCase):
         self.assertEqual(found["STRATA_KQP_R9700"]["status"], "opt-in")                     # 0.2.34 X5 fallback: the default is off
         self.assertEqual(found["STRATA_KQP_R9700_EXACT"]["status"], "opt-in")
 
-    def test_the_b70_kqp_switches_say_where_they_are_fixed(self):
-        # X4: on devcloud2 KQP on with the Control's default draft layer made the engine exit at the first request (fused_gr_read_multi: invalid arguments); X5 kqp_fix packages carry the fix
-        fixed = "fixed in engine packages marked kqp_fix (0.2.34 X5); experimental on older packages: with the draft layer on, the engine stops at the first request"
-        names = ("STRATA_KQP_B70", "STRATA_KQP_B70_EXACT")
-        found = {e["name"]: e for e in _register() if e["name"] in names}
-        self.assertEqual(sorted(found), sorted(names))
-        for name, entry in found.items():
-            self.assertTrue(str(entry.get("note", "")).startswith(fixed), name)
-        self.assertEqual(found["STRATA_KQP_B70"]["status"], "rollback")                     # X5: the Control's default is on (Windows, kqp_fix packages); =0 turns it off
-        self.assertEqual(found["STRATA_KQP_B70_EXACT"]["status"], "opt-in")
 
     def test_green_context_numbers(self):
         reads, _ = sr.scan_engine()

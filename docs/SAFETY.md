@@ -149,7 +149,7 @@ your PC.
 
 **Code signing.** The Windows installer is not code-signed yet, so Windows shows "Windows protected your PC". The signing and
 Apple notarisation of the Mac builds is set up in `packaging/mac/` and runs on the maintainer's Mac. A Mac build that has not
-been notarised shows macOS's "damaged" warning ([MAC.md](MAC.md)).
+been notarised shows macOS's "damaged" warning (MAC.md).
 
 **What the checks do not cover.** They catch a damaged or swapped download and a feed nobody signed with the release key. They
 cannot protect you if someone who can publish a release (or who holds the signing key) publishes something harmful.

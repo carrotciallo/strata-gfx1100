@@ -482,18 +482,6 @@ class UnslothAndTheOtherFlashNextFiles(unittest.TestCase):
             self.assertFalse(drafting.supported_model(None, family), family)
         self.assertEqual(drafting.SUPPORTED_FAMILIES, ("qwen", "gyro", "unsloth"))
 
-    def test_the_names_are_the_ones_setup_writes(self):
-        """Read from the code, not from memory: the family names and the way setup.py and metal/setup_mac.py make the run config's model_name."""
-        setup = (ROOT / "setup.py").read_text(encoding="utf-8") + (ROOT / "strata_control" / "setup_config.py").read_text(encoding="utf-8")    # (the run config's construction moved to the setup seam)
-        mac = (ROOT.parent / "engine" / "metal" / "setup_mac.py").read_text(encoding="utf-8")
-        self.assertIn('"name": "qwen3.8-flash-next-unsloth"', setup)
-        self.assertIn('"name": "qwen3.8-flash-next-coder"', setup)
-        self.assertIn('"name": "qwen3.8-flash-next-nvfp4"', setup)
-        self.assertGreaterEqual(setup.count("\"model_name\": f\"{fam['name']}-{model.lower()}\""), 3)
-        self.assertIn("f\"{fam['name']}-{model.lower()}\"", mac)
-        for model in ("UD-IQ4_XS", "UD-Q4_K_XL", "UD-Q5_K_XL", "UD-Q6_K_XL", "Q8_0"):
-            self.assertIn(f'"{model}": {{"about"', setup)
-            self.assertTrue(drafting.supported_model(f"qwen3.8-flash-next-unsloth-{model.lower()}"), model)
 
     def run_config(self, name, tmp, mode=None):
         data = Path(tmp)
@@ -541,19 +529,6 @@ class UnslothAndTheOtherFlashNextFiles(unittest.TestCase):
                         if mode == "dflash2":
                             self.assertEqual(decision.note, drafting.NOT_SUPPORTED)
 
-    def test_by_family_the_terminal_and_the_app_agree(self):
-        for backend, _ in self.HARDWARE:
-            self.assertEqual(drafting.choice_of("auto", family="unsloth", backend=backend), "dflash2", backend)
-            for family in ("swift", "coder", "nvfp4"):
-                self.assertEqual(drafting.choice_of("auto", family=family, backend=backend), "mtp", (backend, family))
-        # the app's own copies of the rule (the host and the page) name the same families and the same names
-        host = (ROOT.parent / "app" / "host" / "server" / "native-settings.mjs").read_text(encoding="utf-8")
-        page = (ROOT.parent / "app" / "host" / "src" / "lib" / "drafting.ts").read_text(encoding="utf-8")
-        generated = (ROOT.parent / "app" / "host" / "server" / "policy-generated.mjs").read_text(encoding="utf-8")        # the host's copy is generated from drafting.py (strata_control/app_policy.py)
-        self.assertIn("DRAFTING_FAMILIES=GENERATED_DRAFTING_FAMILIES", host)
-        self.assertIn('DRAFTING_FAMILIES = ["qwen", "gyro", "unsloth"]', generated)
-        self.assertIn("DRAFTING_FAMILIES = ['qwen', 'gyro', 'unsloth']", page)
-        self.assertIn(r"-unsloth-[a-z0-9._-]+", generated)
 
 
 class TheInstalledEngineDecidesTheFlags(unittest.TestCase):
@@ -768,22 +743,6 @@ class WhatTheEngineSaid(unittest.TestCase):
                          "Drafting: MTP (the DFlash2 drafter isn't downloaded yet)")
 
 
-class WordsMatchTheApp(unittest.TestCase):
-    def test_every_line_the_engine_start_can_say_is_in_the_apps_catalog_in_all_nine_languages(self):
-        folder = ROOT.parent / "app" / "host" / "src" / "locales"
-        catalogs = {l: {**json.loads((folder / f"{l}.json").read_text(encoding="utf-8")), **json.loads((folder / f"df2-{l}.json").read_text(encoding="utf-8"))}
-                    for l in ("en", "de", "es", "fr", "ja", "ko", "pt", "ru", "zh")}
-        ids = {v: k for k, v in catalogs["en"].items()}
-        self.assertEqual(len(drafting.REASONS), 10)
-        lines = [drafting.mtp_line(r) for r in (drafting.DIDNT_FIT, drafting.NOT_HERE, drafting.NOT_SUPPORTED, drafting.NOT_DOWNLOADED, drafting.NOT_THIS_CARD, drafting.DIDNT_START)]
-        lines += [drafting.line("dflash2", drafting.NO_MTP), drafting.line("off", drafting.NONE_HERE), drafting.line("off", drafting.SHORT_OF_VRAM), drafting.line("mtp", drafting.NONE_IN_SLOTS)]
-        for line in lines:
-            self.assertIn(line, ids, line)
-            for lang, catalog in catalogs.items():
-                self.assertTrue(catalog[ids[line]].strip(), f"{line} in {lang}")
-        # and what the engine's log makes of them
-        self.assertEqual(drafting.fallback_note("--draft dflash2: out of memory"), drafting.mtp_line(drafting.DIDNT_FIT))
-        self.assertEqual(drafting.fallback_note("--draft dflash2 is off: it is for one card and the CLI run"), drafting.mtp_line(drafting.NOT_HERE))
 
 
 class TerminalFlag(unittest.TestCase):

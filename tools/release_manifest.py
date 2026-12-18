@@ -79,9 +79,6 @@ def code_versions():
     return {
         # the Terminal says the product version, or (a Control-only hotfix such as 0.2.13.1) the manifest's optional terminal_version
         "terminal/strata_cli/__init__.py": (first("terminal/strata_cli/__init__.py", r'^PRODUCT_VERSION = "([^"]+)"'), "terminal_version"),
-        "app/host/package.json": (json.loads(read("app/host/package.json")).get("version"), "product_version"),
-        "app/desktop/package.json": (json.loads(read("app/desktop/package.json")).get("version"), "product_version"),
-        "app/desktop/src-tauri/Cargo.toml": (first("app/desktop/src-tauri/Cargo.toml", r'^version = "([^"]+)"'), "product_version"),
         "CMakeLists.txt (engine)": (cmake, "engine_version"),
         "CMakeLists.txt (Control)": (cmake, "control_version"),
     }

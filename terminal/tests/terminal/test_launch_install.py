@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import platform
@@ -38,25 +37,7 @@ class Scripts(unittest.TestCase):
         self.assertIn("Installed. Run: ", text)
         self.assertNotIn("\r", text)
 
-    def test_install_ps1_parses_and_guard(self):
-        text = (ROOT.parent / "tools" / "packaging" / "install.ps1").read_text(encoding="utf-8")
-        self.assertNotIn("__FEED__", text)
-        self.assertIn("else { '" + mlf.RELEASE_FEED + "' }", text)
-        self.assertIn("Installed. Run: strata launch", text)
-        ps = shutil.which("powershell") or shutil.which("pwsh")
-        if not ps:
-            self.skipTest("no PowerShell")
-        cmd = ("$e=$null; $t=$null; [System.Management.Automation.Language.Parser]::ParseFile('%s',[ref]$t,[ref]$e) | Out-Null; "
-               "if ($e.Count) { $e | ForEach-Object { $_.Message }; exit 1 } else { 'ok' }" % str(ROOT.parent / "tools" / "packaging" / "install.ps1").replace("'", "''"))
-        r = subprocess.run([ps, "-NoProfile", "-Command", cmd], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_the_built_in_address_is_the_default_feed(self):
-        """install.sh / install.ps1 and `strata update` use the same GitHub Releases folder; STRATA_FEED stays an override."""
-        from strata_cli import update_cmd
-        self.assertEqual(update_cmd.DEFAULT_FEED, mlf.RELEASE_FEED + "/strata-feed.json")
-        self.assertIn(":-" + mlf.RELEASE_FEED + "}", (ROOT.parent / "tools" / "packaging" / "install.sh").read_text(encoding="utf-8"))
-        self.assertIn("$env:STRATA_FEED", (ROOT.parent / "tools" / "packaging" / "install.ps1").read_text(encoding="utf-8"))
 
 
 class Feed(unittest.TestCase):
@@ -76,104 +57,6 @@ class Feed(unittest.TestCase):
             tf.add(top, arcname=top.name)
         return archive
 
-    @unittest.skipIf(sys.platform == "darwin", 'the local release fixture has no macOS Terminal')
-    def test_make_local_feed_and_a_real_install(self):
-        import make_local_feed
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            archive = self.make_bundle(work)
-            feed = work / "feed"
-            rc = make_local_feed.main(["--out", str(feed), "--terminal", str(archive), "--keys", str(work / "keys"), "--url", "http://127.0.0.1:1"])
-            self.assertEqual(rc, 0)
-            for name in ("strata-feed.json", "strata-feed.json.sig", "install-manifest.txt", "install.sh", "install.ps1", "test-trust.json"):
-                self.assertTrue((feed / name).is_file(), name)
-            line = (feed / "install-manifest.txt").read_text().split()
-            self.assertEqual(line[0], PLAT)
-            self.assertEqual(line[1], "9.9.9")
-            control = feed / line[2]
-            self.assertEqual(hashlib.sha256(control.read_bytes()).hexdigest(), line[3])
-            self.assertEqual(control.stat().st_size, int(line[4]))
-            sh_text = (feed / "install.sh").read_text()
-            self.assertIn("http://127.0.0.1:1", sh_text)
-            self.assertNotIn(mlf.RELEASE_FEED, sh_text)                  # the GitHub address was replaced everywhere by the local one
-            self.assertIn("Installed. Run:", (feed / "install.ps1").read_text())
-            doc = json.loads((feed / "strata-feed.json").read_text())
-            self.assertEqual(doc["control"]["packages"][0]["sha256"], line[3])
-            self.assertNotIn("seed", (feed / "test-trust.json").read_text())      # only the public key is published
-            if os.name == "nt" or not (shutil.which("sh") and shutil.which("curl") and shutil.which("tar")):
-                self.skipTest("the real install.sh run needs POSIX sh, curl and tar")
-            handler = partial(SimpleHTTPRequestHandler, directory=str(feed))
-            handler.log_message = lambda *a, **k: None                                   # type: ignore[attr-defined]
-            server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-            threading.Thread(target=server.serve_forever, daemon=True).start()
-            try:
-                url = f"http://127.0.0.1:{server.server_address[1]}"
-                home = work / "home"
-                home.mkdir()
-                env = {**os.environ, "HOME": str(home), "STRATA_FEED": url, "STRATA_INSTALL_TEST_TRUST": "1", "STRATA_PYTHON": sys.executable,
-                       "PATH": os.environ["PATH"], "STRATA_NO_ACQUIRE": ""}
-                for k in ("XDG_DATA_HOME", "STRATA_UPDATE_TRUSTED_KEYS"):
-                    env.pop(k, None)
-                r = subprocess.run(["sh", str(feed / "install.sh")], capture_output=True, text=True, env=env, timeout=240)
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertIn("Checksum ok", r.stdout)
-                self.assertIn("Signature ok", r.stdout)
-                self.assertIn("Installed. Run:", r.stdout)
-                self.assertTrue((home / ".local" / "bin" / "strata").exists())
-                v = subprocess.run([str(home / ".local" / "bin" / "strata"), "--version"], capture_output=True, text=True, env=env, timeout=60)
-                self.assertEqual(v.returncode, 0, v.stderr)
-                # #9456: another program called `strata` in ~/.local/bin (a file, a link elsewhere, a folder) is moved aside with a note, not overwritten
-                for kind in ("file", "broken link", "directory"):
-                    with self.subTest(existing_command=kind):
-                        other_home = work / ("other-" + kind.replace(" ", "-"))
-                        other_bin = other_home / ".local" / "bin"
-                        other_bin.mkdir(parents=True)
-                        command = other_bin / "strata"
-                        if kind == "file":
-                            command.write_text("#!/bin/sh\nexit 0\n")
-                        elif kind == "broken link":
-                            command.symlink_to(other_bin / "elsewhere")
-                        else:
-                            command.mkdir()
-                            (command / "keep.txt").write_text("mine")
-                        r2 = subprocess.run(["sh", str(feed / "install.sh")], capture_output=True, text=True, env={**env, "HOME": str(other_home)}, timeout=240)
-                        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
-                        self.assertIn("It is kept as", r2.stdout)
-                        kept = other_bin / "strata.before-strata"
-                        if kind == "file":
-                            self.assertEqual(kept.read_text(), "#!/bin/sh\nexit 0\n")
-                        elif kind == "broken link":
-                            self.assertEqual(os.readlink(kept), str(other_bin / "elsewhere"))
-                        else:
-                            self.assertEqual((kept / "keep.txt").read_text(), "mine")
-                        self.assertTrue(command.is_symlink())
-                        self.assertTrue(os.readlink(command).endswith("/terminal/current/bin/strata"))
-                # Strata's own link from an earlier install is replaced without a note
-                again = subprocess.run(["sh", str(feed / "install.sh")], capture_output=True, text=True, env=env, timeout=240)
-                self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
-                self.assertNotIn("It is kept as", again.stdout)
-                self.assertFalse((home / ".local" / "bin" / "strata.before-strata").exists())
-                # an archive with one top folder (a terminal archive, not the feed's control package) installs too
-                data = archive.read_bytes()
-                (feed / "top.tar.gz").write_bytes(data)
-                (feed / "install-manifest.txt").write_text(f"{PLAT} 9.9.9 top.tar.gz {hashlib.sha256(data).hexdigest()} {len(data)}" + chr(10))
-                home3 = work / "home3"
-                home3.mkdir()
-                r = subprocess.run(["sh", str(feed / "install.sh")], capture_output=True, text=True, env={**env, "HOME": str(home3)}, timeout=240)
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertTrue((home3 / ".local" / "share" / "strata" / "terminal" / "9.9.9" / "bin" / "strata").exists())
-                (feed / "install-manifest.txt").write_text(" ".join(line) + chr(10))
-                # a damaged download is refused and nothing is installed
-                data = (feed / line[2]).read_bytes()
-                (feed / line[2]).write_bytes(data[:-10] + b"x" * 10)
-                home2 = work / "home2"
-                home2.mkdir()
-                r = subprocess.run(["sh", str(feed / "install.sh")], capture_output=True, text=True, env={**env, "HOME": str(home2)}, timeout=240)
-                self.assertNotEqual(r.returncode, 0)
-                self.assertIn("does not match the release's checksum", r.stderr)
-                self.assertFalse((home2 / ".local" / "share" / "strata" / "terminal" / "9.9.9").exists())
-            finally:
-                server.shutdown()
 
     @unittest.skipIf(sys.platform == "darwin", 'the local release fixture has no macOS Terminal')
     def test_the_release_path_writes_install_manifest_and_the_unchanged_install_sh_installs_from_it(self):

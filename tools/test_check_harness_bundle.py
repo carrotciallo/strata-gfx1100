@@ -202,13 +202,6 @@ class GateTests(unittest.TestCase):
         self.assertIn("appimage linux", text)
 
 
-class RepoPin(unittest.TestCase):
-    def test_the_real_pin_names_a_commit_a_version_and_three_patches(self):
-        p = json.loads((REPO / "app" / "desktop" / "harness-pin.json").read_text(encoding="utf-8"))
-        self.assertRegex(p["commit"], r"^[0-9a-f]{40}$")
-        self.assertEqual([x["id"] for x in p["patches"]], IDS)
-        for x in p["patches"]:
-            self.assertRegex(x["afterSha256"], r"^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

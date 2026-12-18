@@ -218,23 +218,6 @@ class Package(unittest.TestCase):
             self.assertIn(arch, build_windows.default_cuda_archs("cuda12").split(";"))
 
     # ---- one version everywhere (coordinator, 2026-12-02: Ling follows the engine scheme 0.1.x, one source)
-    def test_the_version_has_one_source_and_no_program_carries_a_literal(self):
-        repo = PACK.parent.parent
-        cmake = (repo / "engine" / "src" / "ling32" / "CMakeLists.txt").read_text(encoding="utf-8")
-        self.assertIn("project\\\\(strata VERSION", cmake)                                  # reads the shared engine project line
-        self.assertIn("LING32_VERSION=", cmake)                                             # and passes it to the program as a define
-        self.assertEqual(engine_version.engine_version(), engine_version.PATTERN.search((repo / "engine" / "CMakeLists.txt").read_text(encoding="utf-8")).group(1))
-        for rel in ("engine/src/ling32/ling32_main.cpp", "engine/src/ling32/metal/ling32_metal_main.cpp"):
-            text = (repo / rel).read_text(encoding="utf-8")
-            self.assertIn("#error", text, rel)                                              # no define, no build
-            self.assertNotRegex(text, r'"strata-ling32 \d', rel)                            # no literal version string
-            self.assertNotRegex(text, r'#define\s+(L32|LING32)_VERSION\s+"', rel)           # no default one either
-            self.assertIn("LING32_VERSION", text, rel)
-        for rel in ("tools/packaging/ling32/build_linux.sh", "tools/packaging/ling32/build_mac.sh", "engine/src/ling32/metal/build_mac.sh"):
-            self.assertIn("engine_version.py", (repo / rel).read_text(encoding="utf-8"), rel)
-        win = (repo / "tools" / "packaging" / "ling32" / "build_windows.py").read_text(encoding="utf-8")
-        self.assertIn("engine_version", win)
-        self.assertNotIn("required=True", win.split('"--version"')[1].split("\n")[0])      # the Windows script does not ask for a version by hand
 
     def test_a_package_whose_manifest_folder_program_or_build_file_disagree_fails(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:

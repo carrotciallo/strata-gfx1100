@@ -38,30 +38,7 @@ class TheBuildsKeepTheQ4LiteGeometryStrata(unittest.TestCase):
         self.assertIn('shape_pkg="--shape $SHAPE"', text)
         self.assertTrue((REPO / "engine" / "include" / "strata" / "core" / "geometries" / "q4_lite.hpp").is_file())
 
-    def test_every_shell_build_builds_strata_at_the_shape_checks_it_and_never_the_host(self):
-        for rel, staged in SHELL.items():
-            text = (REPO / rel).read_text(encoding="utf-8")
-            self.assertIn("shape_setup", text, rel)
-            if rel != "tools/packaging/build_cuda_linux_aarch64.sh":                        # (aarch64 builds through engine/spark/build_engine.sh, checked below)
-                self.assertIn("$shape_cmake", text, rel)                                   # the engine configure gets -DSTRATA_GEOMETRY=q4_lite
-            self.assertRegex(text, r"shape_check[^\n]*" + re.escape(staged), rel)          # `strata --geometry` must say q4_lite before it is packaged
-            self.assertIn("$shape_pkg", text, rel)                                          # package_engine.py --shape q4_lite (and --min-runtime)
-            self.assertIsNone(NO_HOST.search(text), rel)
-        spark = (REPO / "engine" / "spark" / "build_engine.sh").read_text(encoding="utf-8")
-        self.assertIn("$shape_cmake", spark)
-        self.assertIsNone(NO_HOST.search(spark))
 
-    def test_the_windows_and_mac_builds_do_the_same(self):
-        for rel in ("tools/packaging/build_cuda_windows.py", "tools/packaging/build_sycl_windows.py"):
-            text = (REPO / rel).read_text(encoding="utf-8")
-            self.assertIn('"-DSTRATA_GEOMETRY=" + shape', text, rel)
-            self.assertIn('--geometry', text, rel)
-            self.assertIn('"--shape"', text, rel)
-            self.assertIsNone(NO_HOST.search(text), rel)
-        mac = (PACK / "mac" / "build_engine.sh").read_text(encoding="utf-8")
-        self.assertIn('GEOM_CMAKE="-DSTRATA_GEOMETRY=$SHAPE"', mac)
-        self.assertIn('[ "$named" = "$SHAPE" ]', mac)
-        self.assertIsNone(NO_HOST.search(mac))
 
 
 class ThePackageHoldsStrata(unittest.TestCase):

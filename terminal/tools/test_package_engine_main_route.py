@@ -10,7 +10,6 @@ Nothing is built here: package_engine.capability_words is the one place the word
 """
 from __future__ import annotations
 
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -91,13 +90,6 @@ class OneEnginePackages(unittest.TestCase):
         self.assertEqual(package_engine.capability_words("q4_lite", "sycl", ["strata_tiers"]), ["strata_on_main", "strata_tiers"])
         self.assertEqual(package_engine.capability_words("q4_lite", "hip"), ["strata_on_main"])
 
-    def test_no_script_builds_the_program(self):
-        for script in ("build_cuda_linux.sh", "build_cuda_windows.py", "build_cuda_linux_aarch64.sh", "build_hip_linux.sh", "../../engine/spark/build_engine.sh"):
-            text = (PACK / script).read_text(encoding="utf-8")
-            for word in ("Q4LITE_IN_CUDA_PACKAGE", "q4lite_bin", "q4lite_exe", "--target strata-q4-lite", "engine/src/q4lite\" -B", "-S engine/src/q4lite"):
-                self.assertNotIn(word, text, (script, word))
-        hip = (PACK / "build_hip_linux.sh").read_text(encoding="utf-8")
-        self.assertIn('if [ "${SHAPE:-}" = q4_lite ] && [ -z "${MIN_RUNTIME:-}" ] && [ -z "${NO_PACKAGE:-}" ]; then', hip)          # a hip q4_lite package names the first Control that needs no strata-q4-lite
 
 
 class GatedOneEnginePackages(unittest.TestCase):
@@ -122,26 +114,8 @@ class GatedOneEnginePackages(unittest.TestCase):
         with self.assertRaises(SystemExit):
             package_engine.main(["--src", ".", "--backend", "cuda", "--version", "0.1.81", "--out", "never-made", "--min-runtime", "yes"])
 
-    def test_the_build_scripts_pass_min_runtime(self):
-        self.assertIn('if [ -n "${MIN_RUNTIME:-}" ]; then shape_pkg="$shape_pkg --min-runtime $MIN_RUNTIME"; fi', (PACK / "shape_build.sh").read_text(encoding="utf-8"))
-        for script in ("build_cuda_linux.sh", "build_cuda_linux_aarch64.sh", "build_sycl_linux.sh"):
-            text = (PACK / script).read_text(encoding="utf-8")
-            self.assertIn("shape_setup", text, script)            # shape_pkg (with --min-runtime) comes from shape_build.sh
-            self.assertIn("shape_pkg", text, script)
-        for script in ("build_cuda_windows.py", "build_sycl_windows.py"):
-            self.assertIn('cmd += ["--min-runtime", os.environ["MIN_RUNTIME"]]', (PACK / script).read_text(encoding="utf-8"), script)
 
-    def test_the_aarch64_pair_neither_builds_nor_includes_the_program(self):
-        spark = (PACK.parent.parent / "engine" / "spark" / "build_engine.sh").read_text(encoding="utf-8")
-        aarch = (PACK / "build_cuda_linux_aarch64.sh").read_text(encoding="utf-8")
-        for text in (spark, aarch):
-            self.assertIsNone(re.search(r'--include"?,? ?"?strata-q4-lite|--target strata-q4-lite|cp [^\n]*strata-q4-lite', text))
-        self.assertIn("req=$shape_pkg", aarch)                   # --min-runtime comes with shape_pkg (shape_build.sh)
 
-    def test_no_script_includes_the_program(self):
-        for script in ("build_sycl_linux.sh", "build_sycl_windows.py", "mac/build_engine.sh", "build_hip_linux.sh", "build_cuda_linux.sh", "build_cuda_windows.py", "build_cuda_linux_aarch64.sh"):
-            text = (PACK / script).read_text(encoding="utf-8")
-            self.assertIsNone(re.search(r'--include"?,? ?"?strata-q4-lite|--target strata-q4-lite|cp [^\n]*strata-q4-lite', text), script)
 
     def test_a_0_1_80_control_keeps_0_1_79_and_a_0_1_81_control_takes_0_1_81(self):
         from strata_control import feed as feedmod

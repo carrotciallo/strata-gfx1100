@@ -17,7 +17,6 @@ import importlib.util
 import io
 import json
 import os
-import re
 import sys
 import tempfile
 import unittest
@@ -557,25 +556,6 @@ class MacTables(Base):
         self.assertEqual([x["model"] for x in by["qwen4-test"]["sizes"]], ["Q4_K_M"])
         self.assertNotIn("feed", by["qwen"])
 
-    def test_the_terminal_setup_reads_the_feed_for_a_name_it_does_not_know(self):
-        sys.path.insert(0, str(ROOT.parent / "engine" / "metal"))
-        import setup as global_setup
-        import setup_mac
-        saved = {k: copy.deepcopy(getattr(global_setup, k)) for k in ("MODELS", "FAMILIES", "HF_REVISIONS", "REV_PINS", "FEED_MODELS", "FEED_UNAVAILABLE")}
-
-        def restore():
-            for k, v in saved.items():
-                if isinstance(v, dict) and k in ("MODELS", "FAMILIES", "HF_REVISIONS", "REV_PINS"):
-                    getattr(global_setup, k).clear()
-                    getattr(global_setup, k).update(v)
-                else:
-                    setattr(global_setup, k, v)
-        self.addCleanup(restore)
-        feed = self.signed_feed("f", 7, [flash_next()])
-        setup_mac._feed_models(["--family", "qwen4-test", "--feed", feed], False)
-        self.assertIn("qwen4-test", global_setup.FAMILIES)
-        self.assertEqual(setup_mac.model_shard_names("Q4_K_M"), ["a-00001-of-00002.gguf", "a-00002-of-00002.gguf"])
-        self.assertEqual(setup_mac.model_shard_names("Q2_0"), [global_setup.model_file(global_setup.FAMILIES["qwen"], "Q2_0", i) for i in (1, 2)])
 
 
 class TerminalRow(Base):

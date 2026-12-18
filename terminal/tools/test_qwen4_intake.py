@@ -707,23 +707,7 @@ class TablesMatchTheSources(unittest.TestCase):
                 self.assertEqual(_ints(_func(_read(rel), "bool native_mmvq_supported"), r"ggml_type == (\d+)"),
                                  Q.BACKEND_LISTS[be]["mmvq"])
 
-    def test_sycl_lists(self):
-        text = _read("sycl/src/kernels/cuda/iq_kernels.dp.cpp")
-        L = Q.BACKEND_LISTS["sycl"]
-        self.assertEqual(_define(text, "STRATA_GU_FMTS"), L["gu"])
-        self.assertEqual(_define(text, "STRATA_D_FMTS"), L["down"])
-        self.assertEqual(_is_iq_ints(text), L["is_iq"])
-        self.assertEqual(_ints(_func(text, "bool embed_type_supported"), r"t == (\d+)"), L["embed_extra"])
 
-    def test_metal_lists(self):
-        text = _read("metal/src/engine/iq_host.cpp")
-        L = Q.BACKEND_LISTS["metal"]
-        self.assertEqual(_ints(_func(text, "int gu_qk(int t)"), r"case (\d+):"), L["gu"])
-        self.assertEqual(_ints(_func(text, "int d_qk(int t)"), r"case (\d+):"), L["down"])
-        self.assertEqual(_is_iq_ints(text) | _ints(_func(text, "bool is_tq(int t)"), r"t == (\d+)"), L["is_iq"])
-        self.assertEqual(_ints(_func(text, "bool expert_only(int t)"), r"t == (\d+)"), L["expert_only"])
-        self.assertIn("expert_only(gu_type)", _func(text, "bool native_expert_supported"))
-        self.assertEqual(_ints(_func(text, "bool embed_type_supported"), r"t == (\d+)"), L["embed_extra"])
 
     def test_metal_kquants_pairs(self):
         # the GSQ-RCO k-quant builds of Qwen4-35B-A3B (n_embd 2048, n_ff 512): Q2_K / Q3_K gate/up, Q2_K down on Metal

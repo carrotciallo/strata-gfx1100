@@ -25,12 +25,12 @@ Model guide: [MODELS.md](MODELS.md#qwen38-flash-next).
 | --- | --- | --- | --- | --- |
 | NVIDIA on Windows | `cuda-cuda12`, `cuda-cuda13` | supported | - | [README](../README.md) speed table; [DETAILS.md](DETAILS.md) |
 | NVIDIA on Linux | `cuda-cuda12`, `cuda-cuda13` | supported | - | [DETAILS.md](DETAILS.md) |
-| NVIDIA DGX Spark | `cuda-cuda13` | supported: GB10 | - | [DGX_SPARK_LINUX.md](DGX_SPARK_LINUX.md) |
+| NVIDIA DGX Spark | `cuda-cuda13` | supported: GB10 | - | - |
 | AMD on Windows | `hip-rdna2`, `hip-rdna3`, `hip-rx9070`, `hip-strixpoint` | supported: RX 6000, 7000 and 9000, Ryzen AI Max | - | [STRIX_HALO_WINDOWS.md](STRIX_HALO_WINDOWS.md); [AMD_HIP.md](AMD_HIP.md) |
 | AMD on Linux | `hip-halo`, `hip-rx6000`, `hip-rx7900`, `hip-rx9070` | supported: RX 6000, 7000 and 9000, Radeon AI PRO R9700, Ryzen AI Max | RX 6000 is validated differently from the newer cards ([AMD_HIP.md](AMD_HIP.md)). | [AMD_HIP.md](AMD_HIP.md); [STRIX_HALO.md](STRIX_HALO.md) |
-| Intel Arc on Linux | `sycl` | supported: Arc A-series and B-series | Linux only (Ubuntu 24.04 or newer); the model is prepared for the card first, with per-card limits ([INTEL_ARC.md](INTEL_ARC.md)). | [INTEL_ARC.md](INTEL_ARC.md) |
-| Intel Arc on Windows | `sycl` | package present, untested | A Windows Intel package ships, but no run of this engine on Windows is documented; only `strata-inkling` is documented there ([INTEL_ARC.md](INTEL_ARC.md#windows)). | - |
-| Apple silicon | `metal` | supported: M1 or newer, macOS 15 or newer | On macOS 15 the Qwen engine reads prompts more slowly (about 10x on our measurement) because a macOS 26 feature is off ([MAC.md](MAC.md#limits-this-version)). | [MAC.md](MAC.md#measured-m5-max-128-gb) (M5 Max, 128 GB) |
+| Intel Arc on Linux | `sycl` | supported: Arc A-series and B-series | Linux only (Ubuntu 24.04 or newer); the model is prepared for the card first, with per-card limits. | - |
+| Intel Arc on Windows | `sycl` | package present, untested | A Windows Intel package ships, but no run of this engine on Windows is documented; only `strata-inkling` is documented there. | - |
+| Apple silicon | `metal` | supported: M1 or newer, macOS 15 or newer | On macOS 15 the Qwen engine reads prompts more slowly (about 10x on our measurement) because a macOS 26 feature is off. | - |
 
 <a id="qwen36"></a>
 

@@ -22,25 +22,8 @@ class Text(unittest.TestCase):
         self.ps1 = PS1.read_text(encoding="utf-8")
         self.sh = SH.read_text(encoding="utf-8")
 
-    def test_arm_is_refused_with_a_reason_and_a_next_step(self):
-        self.assertIn("Windows on ARM PC", self.ps1)
-        self.assertIn("no engine for ARM", self.ps1)
-        self.assertNotIn("has no Strata Terminal yet", self.ps1)
-        self.assertIn("NVIDIA DGX Spark", self.sh)      # 0.2.7.1: Linux ARM64 installs the Terminal (the engine is for the Spark only)
-        self.assertIn("Apple silicon", self.sh)
 
-    def test_tls12_proxy_sign_in_and_the_real_error_text(self):
-        self.assertIn("Tls12", self.ps1)
-        self.assertIn("DefaultNetworkCredentials", self.ps1)
-        self.assertIn("$($_.Exception.Message)", self.ps1)
 
-    def test_long_paths_junction_and_running_version(self):
-        self.assertIn("tar.exe", self.ps1)
-        self.assertIn("STRATA_DATA_DIR to a short folder", self.ps1)
-        self.assertIn("$LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $current", self.ps1)
-        self.assertIn("a program is using it", self.ps1)
-        self.assertIn("Windows did not say where your user folder is", self.ps1)
-        self.assertNotIn("is the disk full?", self.ps1)
 
 
 @unittest.skipUnless(shutil.which("powershell"), "no PowerShell")

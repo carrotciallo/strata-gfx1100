@@ -13,7 +13,6 @@ What these tests pin:
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import importlib.util
 import json
@@ -871,10 +870,6 @@ class EveryEngineProgramAnswersTheShapeFlags(unittest.TestCase):
                 self.assertIn('std::strcmp(argv[i], "--families") == 0', block)
                 self.assertIn('std::printf("qwen4exp\\n");', block)
 
-    def test_the_intel_program_names_no_qwen35_family(self):
-        block = self._early_block("sycl/src/program/generate.cpp")
-        printed = [ln for ln in block.splitlines() if "std::printf(" in ln]
-        self.assertFalse([ln for ln in printed if "qwen35moe" in ln], "the Intel engine has no qwen35moe path")
 
 
 class EnsureLockWaitAndDarwinLibPath(Base):

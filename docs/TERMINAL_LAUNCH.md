@@ -2,7 +2,7 @@
 
 This page is for anyone who uses the installed Terminal. One command chooses a model, tunes it, starts serving and
 opens a monitor. It also connects your coding apps. Text previews of the screens are in
-[docs/terminal-previews/](terminal-previews/) (`launch-*.txt`).
+docs/terminal-previews/ (`launch-*.txt`).
 
 ## Quick start
 
@@ -234,7 +234,7 @@ The exit code is 0 and nothing is started.
 
 - **Intel Arc:** the Terminal downloads the released Linux SYCL engine, but its model preparation for Arc is a container build that it does not
   run. If the model's files and prepared pack are already on disk, `strata launch` writes the run settings itself. Otherwise it reports the preparation problem. Use
-  [Intel setup](INTEL_ARC.md) for the preparation route.
+  Intel setup for the preparation route.
 - **Mixed makes:** one engine drives the cards of one make (CUDA: NVIDIA, HIP: AMD). Only those cards are offered, and a model is never
   split across makes. Two models at once, one per make, is not supported. If the other make has the bigger card, you get one line saying so.
 

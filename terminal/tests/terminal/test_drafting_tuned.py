@@ -872,58 +872,6 @@ class Arc(Fetch):
         self.assertIsNone(drafting.tuned_conf_for("sycl", IQ3XXS), "no conf of its own: Arc's 0.6 stays")
 
 
-class SetupOnAMac(Base):
-    """metal/setup_mac.fetch_drafter: the line appears when a download starts, never offline; the MTP stays the fallback."""
-
-    @classmethod
-    def setUpClass(cls):
-        import importlib.util
-        import sys
-        spec = importlib.util.spec_from_file_location("t_setup_mac", ROOT.parent / "engine" / "metal" / "setup_mac.py")
-        cls.mac = importlib.util.module_from_spec(spec)
-        sys.modules.setdefault("t_setup_mac", cls.mac)
-        try:
-            spec.loader.exec_module(cls.mac)
-        except SystemExit:
-            raise unittest.SkipTest("setup.py would not import here")
-
-    def setUp(self):
-        super().setUp()
-        self.host = self.root / "host"
-        self.host.mkdir()
-        (self.host / drafting.TUNED_NAME).write_bytes(TUNED_BYTES)
-        self.said = []
-        for name in ("say", "ok", "warn"):
-            patcher = mock.patch.object(self.mac.S, name, lambda msg="", _n=name: self.said.append((_n, msg)))
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def test_it_fetches_the_tuned_drafter_with_one_line_before_and_one_after(self):
-        with mock.patch.dict("os.environ", {drafting.TUNED_URL_ENV: (self.host / drafting.TUNED_NAME).as_uri()}):
-            got = self.mac.fetch_drafter(Q4, self.data)
-        self.assertEqual(got, drafting.tuned_path(self.data))
-        self.assertEqual([k for k, _ in self.said], ["say", "ok"])
-        self.assertIn("Downloading the DFlash2 drafter (0.34 GB, once)", self.said[0][1])
-
-    def test_offline_it_says_nothing(self):
-        from tests.terminal import net_dead
-        with mock.patch.object(drafting_fetch, "online", return_value=False), net_dead.no_name_resolution():     # (the feed lookup is offline too)
-            self.assertIsNone(self.mac.fetch_drafter(Q4, self.data))
-        self.assertEqual(self.said, [])
-
-    def test_iq3_s_and_other_sets_fetch_nothing(self):
-        with mock.patch.object(drafting_fetch, "ensure_for", side_effect=AssertionError("fetched")):
-            self.assertIsNone(self.mac.fetch_drafter(IQ3S, self.data))
-        self.assertEqual(self.said, [])
-
-    def test_a_failed_safety_check_is_one_warning_and_the_setup_goes_on(self):
-        (self.host / drafting.TUNED_NAME).write_bytes(b"z" * len(TUNED_BYTES))
-        with mock.patch.dict("os.environ", {drafting.TUNED_URL_ENV: (self.host / drafting.TUNED_NAME).as_uri()}), \
-                mock.patch.object(drafting_fetch, "ensure", side_effect=drafting_fetch.OfflineError("no internet")):
-            self.assertIsNone(self.mac.fetch_drafter(Q4, self.data))
-        self.assertEqual([k for k, _ in self.said], ["say", "warn"])
-        self.assertIn("safety check", self.said[1][1])
-        self.assertIn("keeps using the MTP", self.said[1][1])
 
 
 class Pins(unittest.TestCase):

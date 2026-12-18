@@ -40,14 +40,6 @@ class IntelCards(unittest.TestCase):
             self.assertEqual(self.cards([did]), [], did)
         self.assertEqual(len(self.cards(["0x7d55", "0xe222"])), 1)       # an iGPU beside a B65: one card
 
-    def test_both_tables_list_the_same_discrete_ids(self):
-        import ast
-        src = (ROOT.parent / "engine" / "sycl" / "setup_intel.py").read_text(encoding="utf-8")
-        node = next(n for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "INTEL_ARC")
-        theirs = {"0x" + k: v[0].replace("Arc ", "") for k, v in ast.literal_eval(node.value).items()}
-        ours = {k: v[0].replace("Arc ", "") for k, v in C.INTEL_ARC.items()}
-        self.assertEqual(set(theirs), set(ours))
-        self.assertEqual({k: v.replace(" ", "") for k, v in theirs.items()}, {k: v.replace(" ", "") for k, v in ours.items()})
 
     def test_mixed_sizes_get_roles_like_any_other_pair(self):
         cards = self.cards(["0xe222", "0xe20b"])                         # 32 GB + 12 GB

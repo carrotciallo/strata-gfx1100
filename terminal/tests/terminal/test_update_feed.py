@@ -233,7 +233,6 @@ class Selection(unittest.TestCase):
         import json
         import tempfile
         from pathlib import Path
-        from unittest import mock
         from strata_control import engine_component as ec, updater
         with tempfile.TemporaryDirectory() as d:
             cfg = Path(d) / "strata-model.json"
@@ -471,9 +470,6 @@ class AppPlatform(unittest.TestCase):
             self.run_tool()
         self.assertIn("root", str(caught.exception))
 
-    def test_the_default_key_is_the_one_in_tauri_conf(self):
-        from feed_tool import _default_app_pubkey
-        self.assertEqual(_default_app_pubkey(), json.loads((fx.ROOT.parent / "app" / "desktop" / "src-tauri" / "tauri.conf.json").read_text())["plugins"]["updater"]["pubkey"])
 
     def test_a_version_mismatch_is_refused(self):
         self.run_tool()

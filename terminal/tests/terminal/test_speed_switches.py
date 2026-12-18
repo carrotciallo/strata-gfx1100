@@ -7,8 +7,6 @@ the run config's "env" (`--set STRATA_KVA=1` turns Faster long prompts on); a de
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
 
@@ -236,22 +234,6 @@ class PictureReaderGone(unittest.TestCase):
         self.assertEqual(derive_config(cfg, S.LaunchSettings(), bool_flags=frozenset())["env"], cfg["env"])
 
 
-class SameAsTheApp(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("node"), "node is not installed")
-    def test_the_apps_table_has_the_same_names_and_words(self):
-        script = ("import {SPEED_SWITCHES} from '../app/host/server/native-settings.mjs';"
-                  "console.log(JSON.stringify(SPEED_SWITCHES.map(s=>({id:s.id,label:s.label,hint:s.hint,default:s.default,env:s.env,legacy:s.legacy??{},group:s.group,words:s.words??{}}))))")
-        out = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=60, check=True).stdout
-        app = json.loads(out)
-        self.assertEqual([a["id"] for a in app], [s.id for s in W.app_switches()], "the Terminal-only switch is not in the app's table")
-        for a, s in zip(app, W.app_switches()):
-            self.assertEqual(a["label"], s.label)
-            self.assertEqual(a["hint"], s.effect, s.id)
-            self.assertEqual(a["env"], dict(s.env), s.id)
-            self.assertEqual(a["default"], s.default, s.id)
-            self.assertEqual(a["legacy"], dict(s.legacy), s.id)
-            self.assertEqual(a["group"], s.group, s.id)
-            self.assertEqual(a["words"], dict(s.words), s.id)
 
 
 if __name__ == "__main__":

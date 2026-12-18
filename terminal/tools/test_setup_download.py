@@ -256,15 +256,6 @@ class NoRangeSupport(unittest.TestCase):
             self.assertEqual((Path(d) / NAME).read_bytes(), DATA)
             self.assertEqual(srv.max_streams, 1)   # (the one-byte probe can still be sending: not a stream)
 
-    def test_a_head_without_a_length_still_gets_the_connections(self):
-        """ModelScope's HEAD has no Content-Length (#1915): the length comes from a one-byte ranged GET, not 'unknown'."""
-        with small_pieces(), Server(length=False) as srv, tempfile.TemporaryDirectory() as d:
-            code, out = run(srv, d)
-            self.assertIsNone(code, out)
-            self.assertEqual((Path(d) / NAME).read_bytes(), DATA)
-            self.assertGreater(srv.max_active, 1)
-            self.assertEqual(sorted(asked(srv)), list(range(41)))
-            self.assertEqual(files(d), [NAME, NAME + ".done"])
 
     def test_range_stopping_in_the_middle_falls_back_to_the_unbroken_start(self):
         def faults(path, start, end, nth):

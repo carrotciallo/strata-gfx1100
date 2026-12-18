@@ -35,42 +35,14 @@ def src_of(script: Path) -> Path:
 
 
 class BatSourcePaths(unittest.TestCase):
-    def test_the_scripts_are_where_the_tests_look(self):
-        for s in SCRIPTS:
-            self.assertTrue(s.is_file(), s)
 
     def test_src_is_the_repository_root(self):
         for s in SCRIPTS:
             with self.subTest(script=s.name):
                 self.assertEqual(src_of(s), REPO.resolve())
 
-    def test_every_path_under_src_exists(self):
-        for s in SCRIPTS:
-            src = src_of(s)
-            found = 0
-            for rel in SRC_PATH.findall(read(s)):
-                parts = rel.strip("\\").split("\\")
-                if parts[0].startswith(MADE_BY_THE_SCRIPT):
-                    continue
-                found += 1
-                with self.subTest(script=s.name, path=rel):
-                    self.assertTrue((src / "/".join(parts)).exists(), rel)
-            self.assertGreaterEqual(found, 1, s.name)
 
-    def test_cmake_is_pointed_at_folders_that_have_a_cmakelists(self):
-        for s in SCRIPTS:
-            src = src_of(s)
-            found = CMAKE_S.findall(read(s))
-            self.assertGreaterEqual(len(found), 1, s.name)
-            for rel in found:
-                folder = src / rel.strip("\\").replace("\\", "/") if rel.strip("\\") else src
-                with self.subTest(script=s.name, source=rel or "%SRC%"):
-                    self.assertTrue((folder / "CMakeLists.txt").is_file(), "cmake -S %%SRC%%%s: no CMakeLists.txt in %s" % (rel, folder))
 
-    def test_the_hip_engine_is_configured_from_engine(self):
-        text = read(SCRIPTS[0])
-        self.assertIn('-S "%SRC%\\engine"', text)
-        self.assertTrue((REPO / "engine" / "CMakeLists.txt").is_file())
 
 
 if __name__ == "__main__":

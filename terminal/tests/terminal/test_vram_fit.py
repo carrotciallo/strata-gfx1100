@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import sys
 import unittest
 from pathlib import Path
@@ -94,57 +93,6 @@ class Plan(unittest.TestCase):
         self.assertTrue(V.plan("Qwen3.8-Flash-Next-IQ3_XXS", 6.0, 131072, "int8", 300, "auto", "intel").changed)
 
 
-class SetupIntel(unittest.TestCase):
-    @staticmethod
-    def mod():
-        spec = importlib.util.spec_from_file_location("setup_intel_fit", ROOT.parent / "engine" / "sycl" / "setup_intel.py")
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        return m
-
-    def cfg(self, m, native="Gyro-M-TQ2_0.gguf", extra=()):
-        base = m.MOUNT
-        return {"exe": "x", "cwd": "y", "args": ["--pack", str(base / "d" / "pack"), "--native", str(base / "d" / native),
-                                                 "--expert-cache", "auto", "--prefill", "auto", "--max-context", "32768",
-                                                 "--kv", "int8", "--vram-reserve-mib", "300", *extra]}
-
-    def val(self, c, flag):
-        return c["args"][c["args"].index(flag) + 1]
-
-    def run_it(self, m, cfg, vram, drv="i915", **kw):
-        notes = []
-        c = m.to_sycl(cfg, m.ROOT / "build-sycl" / "strata", 64.0, {}, vram, drv, "56a1", fit_notes=notes, **kw)
-        return c, notes
-
-    def test_gyro_m_on_the_a750_gets_a_config_that_starts_and_one_line(self):
-        m = self.mod()
-        c, notes = self.run_it(m, self.cfg(m), 8.0, auto_reserve=True)
-        self.assertEqual(self.val(c, "--max-context"), "32768")           # the context is the person's: it stays
-        self.assertEqual(self.val(c, "--vram-reserve-mib"), "300")
-        self.assertEqual(self.val(c, "--prefill"), "512")
-        self.assertEqual(c["args"].count("--vram-reserve-mib"), 1)
-        self.assertEqual(len(notes), 1)
-        self.assertIn("Gyro-M on this 8 GB card: short of GPU memory", notes[0])
-
-    def test_a_reserve_the_user_asked_for_is_kept(self):
-        m = self.mod()
-        c, notes = self.run_it(m, self.cfg(m), 8.0, auto_reserve=False)
-        self.assertEqual(self.val(c, "--vram-reserve-mib"), "300")
-        self.assertEqual(self.val(c, "--max-context"), "32768")
-
-    def test_a_context_the_user_asked_for_is_kept(self):
-        m = self.mod()
-        c, notes = self.run_it(m, self.cfg(m), 8.0, auto_reserve=True, ctx_asked=True)
-        self.assertEqual(self.val(c, "--max-context"), "32768")
-
-    def test_configs_that_fit_are_byte_identical(self):
-        m = self.mod()
-        for vram, drv in ((8.0, "i915"), (12.0, "xe"), (16.0, "i915"), (24.0, "xe"), (32.0, "xe")):
-            for native in ("a.gguf", "Gyro-S-TQ1_0.gguf"):
-                off, _ = self.run_it(m, self.cfg(m, native), vram, drv, fit=False)
-                on, notes = self.run_it(m, self.cfg(m, native), vram, drv, auto_reserve=True)
-                self.assertEqual(off, on, (vram, drv, native))
-                self.assertEqual(notes, [])
 
 
 FN = "qwen3.8-flash-next-iq3_xxs"

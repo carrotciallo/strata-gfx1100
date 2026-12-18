@@ -84,7 +84,7 @@ estimated 2 GB of its own buffers.
 **Not supported** (setup says so and names the cards that can be used):
 
 - A card older than the RTX 20 series (compute capability below 7.5). Pascal and Volta cards are admitted when you name them
-  with `--gpus` (or `--gpu`, `--cuda 12`) and then run the experimental CUDA 12 engine ([OLDER_GPUS.md](OLDER_GPUS.md)).
+  with `--gpus` (or `--gpu`, `--cuda 12`) and then run the experimental CUDA 12 engine (OLDER_GPUS.md).
 - A card with less than 8 GB of VRAM together with others, because each card holds a copy of the dense weights and its own
   prompt buffers. If you name it with `--gpus`, setup states the risk and asks (`--yes` goes ahead).
 - Intel GPUs in a split, and a mix of NVIDIA and AMD cards. An engine drives one make of card. The app, `strata launch` and setup
@@ -188,7 +188,7 @@ tokens. The tokens are the serial loop's, up to CPU rounding.
   drafter can sit on the first card, otherwise three or more. The log says "is on by default for a layer split of N stages".
   `--pipeline-windows 0` or `STRATA_PIPELINE_AUTO=0` turns it off. NVIDIA builds keep it opt-in (`--pipeline-windows 2`).
   The Intel Arc engine turns it on for exactly two Arc B-series (Battlemage) cards, with `--serve` and the draft layer (`--spec 2`
-  or more): on 2x Arc Pro B65 decode is 17% to 23% faster, and setup writes `--spec 2` for those cards ([INTEL_ARC.md](INTEL_ARC.md)).
+  or more): on 2x Arc Pro B65 decode is 17% to 23% faster, and setup writes `--spec 2` for those cards (INTEL_ARC.md).
   It runs exactly two cards, so one card, Arc A-series cards and three or more cards stay serial.
 - **Draft layer placement:** with the pipeline on, the draft layer loads on the first card, whose window has finished when the
   chain starts. `STRATA_MTP_STAGE0=0` keeps the old place.

@@ -3,8 +3,9 @@
 A fork of [Niko1221/Strata](https://github.com/Niko1221/Strata) tuned for one AMD card: the **Radeon RX 7900 XT
 (gfx1100, RDNA 3)**. It runs **Qwen4-35B-A3B** locally with the HIP engine, a 512K context and every expert in VRAM.
 
-This page only covers what this fork adds. For what Strata is, the app, the installers, the Terminal and every other
-model and card, read the [upstream README](https://github.com/Niko1221/Strata#readme) and [docs/](docs/).
+This fork is ROCm only. The desktop app, the Metal (Mac), SYCL (Intel) and CUDA-only parts, and the docs and
+packaging for those systems were removed. For what Strata is and how its Terminal works, read the
+[upstream README](https://github.com/Niko1221/Strata#readme) and [docs/](docs/).
 
 ## What it adds
 
@@ -74,15 +75,17 @@ Notes for this model on this card:
 - The n-gram table is read at random. On btrfs, put it in a directory with `chattr +m` before you copy it in. A
   compressed copy made decode 13 % slower here.
 
-## Keeping up with upstream
+## Taking changes from upstream
+
+This branch is not rebased or merged on upstream any more. Useful ROCm and HIP changes are taken one at a time:
 
 ```sh
 git remote add upstream https://github.com/Niko1221/Strata.git
 git fetch upstream
-git rebase upstream/main
+git cherry-pick <commit>      # or port the change by hand where the files have diverged
 ```
 
-Rebuild and rerun the benchmark after a rebase. When a commit above lands upstream, drop it from this branch.
+Rebuild and rerun the benchmark after taking a change that touches the engine.
 
 ## License
 
