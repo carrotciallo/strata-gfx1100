@@ -54609,6 +54609,39 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_PF_DIRECT_Q",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/prefill/gemm.cu",
+     "line": 1758,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "on",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "first_commit": null,
+   "first_date": null,
+   "since": null,
+   "last_commit": null,
+   "last_date": null,
+   "status": "default",
+   "owner": "prefill",
+   "note": "packed Q8_0 prompt weights go straight into the WMMA GEMM (kernel_bk64*_q8p, src/prefill/wmma_gemm.cu) without an FP16 copy; on unless =0; the kernels run on gfx11 devices only; ported from the closed #8433",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_PF_DM16",
    "backends": [
     "cuda-hip"
@@ -58045,6 +58078,39 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_PF_W16_RESERVE_MIB",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/prefill/gemm.cu",
+     "line": 1781,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": "192",
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "first_commit": null,
+   "first_date": null,
+   "since": null,
+   "last_commit": null,
+   "last_date": null,
+   "status": "research",
+   "owner": "prefill",
+   "note": "MiB of VRAM kept free while the padded FP16 prompt-weight cache grows (STRATA_PF_PAD=1 + STRATA_PF_GEMM=1 with STRATA_PF_W16_CACHE_MIB set); default 192; ported from the closed #8433",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_PF_WMMA",
    "backends": [
     "cuda"
@@ -60515,6 +60581,39 @@
    "status": "research",
    "owner": "kernels/cpu",
    "note": "[auto] not documented for users; code default not readable from the call",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_PP890_GFX11",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/prefill/moe_fused_iq.cu",
+     "line": 3163,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "off",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "first_commit": null,
+   "first_date": null,
+   "since": null,
+   "last_commit": null,
+   "last_date": null,
+   "status": "opt-in",
+   "owner": "prefill",
+   "note": "=1 lets any gfx11 WMMA card (not only gfx1150) take the PP890 prompt-expert kernels under STRATA_PP890_MOE=1; needs a build with the CMake option STRATA_PP890_ANY_GFX11=ON; measured on gfx1100 (RX 7900 XT), Qwen4-35B-A3B IQ3_S: prefill 4K / 16K / 32K +48 / +15 / +13 %, answers differ in wording",
    "retire_after": "",
    "retired_in": ""
   },
