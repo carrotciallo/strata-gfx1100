@@ -3159,6 +3159,10 @@ const DevInfo& dev_info() {
         d.g1151 = d.g1151 || (props && strata::kernels::gfx_arch_is(prop.gcnArchName, "gfx1150"));   // Strix Point: the gfx1151 prompt-expert paths
 #endif
         d.g1150 =props && strata::kernels::gfx_arch_is(prop.gcnArchName, "gfx1150");
+        {   // scratch: STRATA_PP890_GFX11=1 puts any gfx11 WMMA card on the PP890 prompt-expert kernels
+            const char* e = std::getenv("STRATA_PP890_GFX11");
+            if (e && e[0] == '1' && props && strata::kernels::gfx_arch_is_gfx11_wmma(prop.gcnArchName)) d.g1150 = true;
+        }
 #if defined(PP890_ALLOW_GFX1151)   // (only the microbench's objects on a Strix Halo: correctness runs of this path off the 890M; no engine build defines it)
         d.g1150 = d.g1150 || (props && strata::kernels::gfx_arch_is_gfx1151(prop.gcnArchName));
 #endif

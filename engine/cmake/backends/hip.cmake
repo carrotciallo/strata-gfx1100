@@ -44,7 +44,7 @@ macro(strata_hip_pf_own)
     target_compile_definitions(strata_pf_own PRIVATE GGML_USE_HIP=1)
     # PP890: the fused prompt kernels' gfx1150 sections (moe_fused_iq.cu) were never compiled: the define reached strata_prefill through strata_hip_runtime but not this
     # library.  A build without gfx1150 in its list compiles the same translation units as before.
-    if("gfx1150" IN_LIST STRATA_HIP_ARCH_LIST)
+    if("gfx1150" IN_LIST STRATA_HIP_ARCH_LIST OR STRATA_PP890_ANY_GFX11)
       target_compile_definitions(strata_pf_own PRIVATE STRATA_HIP_GFX1150=1)
     endif()
     target_link_libraries(strata_pf_own PUBLIC strata_quant hip::host roc::hipblas)
