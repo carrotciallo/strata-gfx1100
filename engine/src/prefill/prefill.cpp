@@ -4936,6 +4936,15 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
     }
     bool chunk_think_state = loop_cd_in_thinking_;
 #endif
+    // An image prompt's rows go up through up_ring in runs of up to 4 MiB (the per-token path below).  Grow its slots
+    // to that size here, before this prompt's chunks queue GPU work: a pinned allocation or free takes the driver's
+    // lock and can wait for the device, so it must not happen between chunks.  Grown once, the slots serve every later
+    // image prompt without another allocation.  A text prompt never reaches this, so its path is unchanged.  On failure
+    // the uploads grow the slots or go up from the caller's memory, as before.
+    if (embd_rows != nullptr && hand_in_ == nullptr) {
+        const int64_t row_bytes = N * 4, run_max = std::max<int64_t>(1, (4 << 20) / row_bytes);
+        (void) m.up_ring.reserve((size_t) (run_max * row_bytes));
+    }
     for (int64_t c0 = 0; c0 < n; c0 += C) {
         if (should_stop && should_stop()) { err = "cancelled"; return false; }
         // the first stage: end the run before this chunk (every chunk before it is handed on; the caller's drain
