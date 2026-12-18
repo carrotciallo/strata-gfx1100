@@ -9,7 +9,7 @@ packaging for those systems were removed. For what Strata is and how its Termina
 
 ## What it adds
 
-`main` is upstream `main` (Strata 0.2.34, engine 0.1.84) plus these commits, oldest first:
+`main` started from upstream `main` (Strata 0.2.34, engine 0.1.84). These commits are on top, oldest first:
 
 | Commit | Change | Default |
 | --- | --- | --- |
@@ -20,22 +20,30 @@ packaging for those systems were removed. For what Strata is and how its Termina
 | acac6a828 | Prompt GEMM kernels of the closed #8433: BK64 tiles, 64x64 HC-down tile, packed Q8_0 straight to WMMA, WMMA up to 256 tokens | on |
 | e1fe28cc2 | Upstream's fused PP890 prompt-expert kernels (written for the 890M, gfx1150) built for any gfx11 WMMA card | opt-in |
 | f17dc415c | Benchmark results of 2026-12-18 | - |
+| f26a6ce54 | `STRATA_CACHE_SPARE_MIB`: empty expert-cache slots above the profile slots, so a prompt loan that fits in them evicts no expert | opt-in |
+| 6ce8ecc3d | ROCm only: the app, Metal, SYCL and CUDA-only parts and their docs removed | - |
+| a7f341613 | The residency table is uploaded after a refill even when the next loan lends no slot (a fix for the spare slots) | on |
 
 The PP890 path needs both a CMake option and two environment variables (below). Without them the build gives the same
 numbers as without the commit.
 
 ## Measured speed
 
-RX 7900 XT 20 GB, i7-13790F, 62 GiB RAM, CachyOS (Linux 7.3), ROCm 10.2, 2026-12-18. Model: SC117 Qwen4-35B-A3B
-abliterated GSQ-RCO IQ3_S with the BF16 n-gram table. `llm_bench.py`, 5 runs a length, averaged:
+RX 7900 XT 20 GB, i7-13790F, 62 GiB RAM, CachyOS (Linux 7.3), ROCm 10.2. Model: SC117 Qwen4-35B-A3B abliterated
+GSQ-RCO IQ3_S with the BF16 n-gram table. `llm_bench.py`, 5 runs a length, averaged, the run config below:
 
 | Prompt tokens | 1K | 2K | 4K | 8K | 16K | 32K | 64K | 128K |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Prefill tok/s | 2926 | 3544 | 4306 | 4884 | 5428 | 5621 | 5583 | 5299 |
+| Prefill tok/s, 2026-12-18 | 2926 | 3544 | 4306 | 4884 | 5428 | 5621 | 5583 | 5299 |
+| Prefill tok/s, 2026-12-19, spare slots | 3490 | 4060 | 4431 | 5173 | 5635 | 5757 | 5654 | 5345 |
 
-Against upstream at the start of that day, prefill is 30-114 % faster from 1K to 32K, and decode is unchanged.
-How it was measured, the raw data and the charts are in
-[docs/bench-results/2026-12-18-gfx1100-qwen4](docs/bench-results/2026-12-18-gfx1100-qwen4/README.md).
+Decode is 244-302 tok/s on both days (thinking tokens on random words, DFlash2). Against upstream at the start of
+2026-12-18, prefill was already 30-114 % faster from 1K to 32K. How the 12-18 run was measured, the raw data and the
+charts are in [docs/bench-results/2026-12-18-gfx1100-qwen4](docs/bench-results/2026-12-18-gfx1100-qwen4/README.md).
+
+The first follow-up message in a conversation (about 58 new tokens on a 4K or 16K conversation) takes 126 / 137 ms
+with `--short-read 32`, against 174 / 191 ms with the default `--short-read 64` (2026-12-19, the same machine, both
+with the spare slots). With the spare slots a batched read of 30 tokens or more is faster than the token windows.
 
 ## Build
 
@@ -57,13 +65,18 @@ config's `exe` at `/path/to/build/strata`.
 The settings the numbers above were measured with:
 
 - Engine flags: `--max-context 524288 --kv int8 --kv-resident 32768 --prefill 16384 --vram-reserve-mib 1024
-  --ple-io direct`, DFlash2 drafting.
+  --ple-io direct --short-read 32`, DFlash2 drafting.
 - Environment:
 
   ```sh
   STRATA_SPEC_COST=1 STRATA_RDNA23=1 STRATA_RDNA23_EXACT=0 STRATA_PF_HCDOWN=1 STRATA_Q8_INPLACE=1
   STRATA_NO_ARENA_THP=1 STRATA_SH_STREAM=1 STRATA_GDN_CHUNKED=1 STRATA_PP890_MOE=1 STRATA_PP890_GFX11=1
+  STRATA_CACHE_SPARE_MIB=2048
   ```
+
+`STRATA_CACHE_SPARE_MIB=2048` gives 1395 empty slots here and leaves about 1.6 GiB of VRAM free. Short prompts gain
+most (1K +20 %), because their loan fits in the empty slots and nothing is copied back after them. It needs a card
+with that much VRAM left after every expert has a slot; the engine adds only the slots that fit.
 
 `STRATA_RDNA23_EXACT=0`, `STRATA_GDN_CHUNKED=1` and the PP890 path change answers slightly (summation order). Leave
 them out for output that matches upstream.
