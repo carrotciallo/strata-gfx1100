@@ -131,7 +131,7 @@ private:
     // STRATA_PF_W16_CACHE_MIB=N (CUDA, opt-in): native() keeps the FP16 dequantization of up to N MiB of weights, so a
     // repeat product skips the dequant kernel; the FP16 values and the product are the uncached form's, bit for bit.
     // A weight is keyed by its device pointer and shape (the engine's dense weights never move).
-    struct W16Entry { const void* p; int type; int64_t n, k; uint16_t* d; bool is_bf16 = false; };
+    struct W16Entry { const void* p; int type; int64_t n, k, ldw; uint16_t* d; bool is_bf16 = false; };
     std::vector<W16Entry> w16_;
     struct WCatEntry { const void *p1, *p2; int t1, t2; int64_t n1, n2, k; uint16_t* d; const void *p3 = nullptr; const void *p4 = nullptr; int64_t n3 = 0, n4 = 0; };
     std::vector<WCatEntry> wcat_;
