@@ -26398,6 +26398,10 @@ int main(int argc, char** argv) {
                         // loans too, and their buffers are still laid out in their caches - marking those slots
                         // resident again would hand the next window a prompt buffer in place of an expert
                         if (!refill_one(p, e)) return false;
+                        // the refill restored host_res: upload it below even when the new loan lends no slot (it fits in the
+                        // empty slots of STRATA_CACHE_SPARE_MIB); otherwise the device keeps the old loan's misses and the
+                        // all-resident windows stop on them
+                        any = true;
                     }
                     const strata::core::OnDevice on(p.dev);
                     int64_t want_p = want;
