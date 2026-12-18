@@ -11463,6 +11463,25 @@ int main(int argc, char** argv) {
             sized_slots.push_back((int64_t) nib::slot_bytes(pr.first));
 #endif
         }
+        // STRATA_CACHE_SPARE_MIB=N (opt-in): once every profile pair has a slot, up to N MiB of empty slots on top of them.
+        // The prompt path lends the top slots, so a loan that fits in the empty ones evicts no expert and the prompt ends
+        // without copying lent experts back (RX 7900 XT: 850 slots, 45 ms after every 1K prompt).
+        if (auto_cache && !sized_slots.empty() && sized_slots.size() == profile.size()) {
+            const char* sp = std::getenv("STRATA_CACHE_SPARE_MIB");
+            const uint64_t want = sp != nullptr ? (uint64_t) std::max(0LL, std::atoll(sp)) << 20 : 0;
+            if (want > 0) {
+                const int64_t sb = *std::max_element(sized_slots.begin(), sized_slots.end());
+                const uint64_t b = (uint64_t) strata::core::ExpertCache::slot_stride(sb, slot_guard);
+                uint64_t added = 0;
+                while (added + b <= want && used + b <= cap) {
+                    sized_slots.push_back(sb);
+                    used += b;
+                    added += b;
+                }
+                std::fprintf(stderr, "strata generate: STRATA_CACHE_SPARE_MIB: %zu empty slots (%.0f MiB) above the %zu profile slots\n",
+                             sized_slots.size() - profile.size(), (double) added / 1048576.0, profile.size());
+            }
+        }
         // #831: the sized-slots loop walks the profile's pairs, so the profile's length is the ceiling; an explicit
         // --expert-cache above it used to be cut with no word.  A warning only (what is allocated does not change).
         if (!auto_cache && o.expert_cache > 0 && sized_slots.size() == profile.size() && (size_t) o.expert_cache > profile.size())
