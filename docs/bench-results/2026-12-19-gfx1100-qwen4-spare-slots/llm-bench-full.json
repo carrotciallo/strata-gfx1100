@@ -1,0 +1,236 @@
+{
+ "id": "run_1797621636477",
+ "createdAt": "2026-12-19 03:20:36",
+ "apiType": "openai",
+ "apiUrl": "http://127.0.0.1:8080/v1/chat/completions",
+ "modelName": "qwen4-35b-a3b-custom-qwen4-abliterated-iq3-s",
+ "notes": "PC: RX 7900 XT 20 GB, ROCm 10.2 | Model: SC117 Qwen4-35B-A3B abliterated GSQ-RCO IQ3_S | Config: strata-gfx1100 main 6ce8ecc3d, PP890 fused MoE prefill, HIP q4_lite, DFlash2, 512K, int8 KV, BF16 n-gram direct, prefill 16384, STRATA_CACHE_SPARE_MIB=2048 | Notes: 2026-12-19, 2048 MiB of spare expert slots, 5 runs a length, averaged; green line: 2026-12-18",
+ "maxTokens": 512,
+ "rows": [
+  {
+   "targetLength": 1024,
+   "status": "ok",
+   "sourceTag": "usage+client",
+   "repeats": 5,
+   "promptTokens": 1046,
+   "outputTokens": 512,
+   "reasoningTokens": 512,
+   "cachedTokens": 0,
+   "prefillMs": 304.77,
+   "prefillSpeed": 3490.09,
+   "decodeMs": 1708.42,
+   "decodeSpeed": 302.28,
+   "prefillSpeedRuns": [
+    2669.11,
+    3693.3,
+    3751.16,
+    3606.87,
+    3730.01
+   ],
+   "decodeSpeedRuns": [
+    288.67,
+    324.17,
+    316.18,
+    326.65,
+    255.71
+   ]
+  },
+  {
+   "targetLength": 2048,
+   "status": "ok",
+   "sourceTag": "usage+client",
+   "repeats": 5,
+   "promptTokens": 2070,
+   "outputTokens": 512,
+   "reasoningTokens": 512,
+   "cachedTokens": 0,
+   "prefillMs": 516.76,
+   "prefillSpeed": 4059.95,
+   "decodeMs": 1891.55,
+   "decodeSpeed": 270.97,
+   "prefillSpeedRuns": [
+    3646.74,
+    3665.78,
+    3691.28,
+    4632.29,
+    4663.67
+   ],
+   "decodeSpeedRuns": [
+    263.23,
+    258.99,
+    276.64,
+    272.36,
+    283.65
+   ]
+  },
+  {
+   "targetLength": 4096,
+   "status": "ok",
+   "sourceTag": "usage+client",
+   "repeats": 5,
+   "promptTokens": 4117,
+   "outputTokens": 512,
+   "reasoningTokens": 512,
+   "cachedTokens": 0,
+   "prefillMs": 929.41,
+   "prefillSpeed": 4430.8,
+   "decodeMs": 1858.75,
+   "decodeSpeed": 275.58,
+   "prefillSpeedRuns": [
+    4410.91,
+    4379.61,
+    4372.51,
+    4473.5,
+    4517.48
+   ],
+   "decodeSpeedRuns": [
+    283.82,
+    270.54,
+    278.82,
+    267.45,
+    277.27
+   ]
+  },
+  {
+   "targetLength": 8192,
+   "status": "ok",
+   "sourceTag": "usage+client",
+   "repeats": 5,
+   "promptTokens": 8214,
+   "outputTokens": 512,
+   "reasoningTokens": 512,
+   "cachedTokens": 0,
+   "prefillMs": 1587.9,
+   "prefillSpeed": 5172.81,
+   "decodeMs": 1839.42,
+   "decodeSpeed": 278.73,
+   "prefillSpeedRuns": [
+    5164.2,
+    5146.68,
+    5192.59,
+    5190.37,
+    5170.19
+   ],
+   "decodeSpeedRuns": [
+    282.05,
+    263.48,
+    288.22,
+    289.68,
+    270.22
+   ]
+  },
+  {
+   "targetLength": 16384,
+   "status": "ok",
+   "sourceTag": "usage+client",
+   "repeats": 5,
+   "promptTokens": 16406,
+   "outputTokens": 512,
+   "reasoningTokens": 512,
+   "cachedTokens": 0,
+   "prefillMs": 2911.68,
+   "prefillSpeed": 5634.6,
+   "decodeMs": 1934.33,
+   "decodeSpeed": 265.18,
+   "prefillSpeedRuns": [
+    5623.41,
+    5659.52,
+    5611.95,
+    5629.87,
+    5648.27
+   ],
+   "decodeSpeedRuns": [
+    277.76,
+    244.94,
+    273.06,
+    264.48,
+    265.68
+   ]
+  },
+  {
+   "targetLength": 32768,
+   "status": "ok",
+   "sourceTag": "usage+client",
+   "repeats": 5,
+   "promptTokens": 32790,
+   "outputTokens": 512,
+   "reasoningTokens": 512,
+   "cachedTokens": 0,
+   "prefillMs": 5695.43,
+   "prefillSpeed": 5757.2,
+   "decodeMs": 1926.67,
+   "decodeSpeed": 265.81,
+   "prefillSpeedRuns": [
+    5780.49,
+    5751.16,
+    5752.09,
+    5748.16,
+    5754.12
+   ],
+   "decodeSpeedRuns": [
+    258.74,
+    267.52,
+    265.41,
+    271.32,
+    266.06
+   ]
+  },
+  {
+   "targetLength": 65536,
+   "status": "ok",
+   "sourceTag": "usage+client",
+   "repeats": 5,
+   "promptTokens": 65558,
+   "outputTokens": 512,
+   "reasoningTokens": 512,
+   "cachedTokens": 0,
+   "prefillMs": 11595.27,
+   "prefillSpeed": 5654.09,
+   "decodeMs": 2034.8,
+   "decodeSpeed": 252.33,
+   "prefillSpeedRuns": [
+    5725.36,
+    5649.59,
+    5632.77,
+    5636.66,
+    5626.08
+   ],
+   "decodeSpeedRuns": [
+    249.39,
+    250.42,
+    275.2,
+    233.04,
+    253.61
+   ]
+  },
+  {
+   "targetLength": 131072,
+   "status": "ok",
+   "sourceTag": "usage+client",
+   "repeats": 5,
+   "promptTokens": 131094,
+   "outputTokens": 512,
+   "reasoningTokens": 512,
+   "cachedTokens": 0,
+   "prefillMs": 24528.53,
+   "prefillSpeed": 5344.74,
+   "decodeMs": 2101.38,
+   "decodeSpeed": 244.02,
+   "prefillSpeedRuns": [
+    5407.21,
+    5335.49,
+    5332.85,
+    5330.44,
+    5317.71
+   ],
+   "decodeSpeedRuns": [
+    240.56,
+    260.56,
+    238.08,
+    232.59,
+    248.33
+   ]
+  }
+ ],
+ "label": "2026-12-19, spare slots"
+}

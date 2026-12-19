@@ -36,10 +36,18 @@ GSQ-RCO IQ3_S with the BF16 n-gram table. `llm_bench.py`, 5 runs a length, avera
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Prefill tok/s, 2026-12-18 | 2926 | 3544 | 4306 | 4884 | 5428 | 5621 | 5583 | 5299 |
 | Prefill tok/s, 2026-12-19, spare slots | 3490 | 4060 | 4431 | 5173 | 5635 | 5757 | 5654 | 5345 |
+| Decode tok/s, 2026-12-18 | 266 | 276 | 206 | 270 | 281 | 265 | 265 | 243 |
+| Decode tok/s, 2026-12-19, spare slots | 302 | 271 | 276 | 279 | 265 | 266 | 252 | 244 |
 
-Decode is 244-302 tok/s on both days (thinking tokens on random words, DFlash2). Against upstream at the start of
-2026-12-18, prefill was already 30-114 % faster from 1K to 32K. How the 12-18 run was measured, the raw data and the
-charts are in [docs/bench-results/2026-12-18-gfx1100-qwen4](docs/bench-results/2026-12-18-gfx1100-qwen4/README.md).
+![2026-12-19 sweep with the 2026-12-18 run](docs/bench-results/2026-12-19-gfx1100-qwen4-spare-slots/llm-bench-full.png)
+
+The decode numbers are thinking tokens on random words with the DFlash2 drafter, so they move with the drafter's
+acceptance: single runs went from 147 to 313 tok/s on 12-18 and from 233 to 327 tok/s on 12-19. They do not show a
+change in decode speed between the two days. Against upstream at the start of 2026-12-18, prefill was already
+30-114 % faster from 1K to 32K. How the 12-18 run was measured, the raw data and the charts are in
+[docs/bench-results/2026-12-18-gfx1100-qwen4](docs/bench-results/2026-12-18-gfx1100-qwen4/README.md); the raw data of
+the 12-19 run is in
+[llm-bench-full.json](docs/bench-results/2026-12-19-gfx1100-qwen4-spare-slots/llm-bench-full.json).
 
 The first follow-up message in a conversation (about 58 new tokens on a 4K or 16K conversation) takes 126 / 137 ms
 with `--short-read 32`, against 174 / 191 ms with the default `--short-read 64` (2026-12-19, the same machine, both

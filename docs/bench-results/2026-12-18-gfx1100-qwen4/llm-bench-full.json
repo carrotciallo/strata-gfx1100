@@ -4,7 +4,7 @@
  "apiType": "openai",
  "apiUrl": "http://127.0.0.1:8080/v1/chat/completions",
  "modelName": "qwen4-35b-a3b-custom-qwen4-abliterated-iq3-s",
- "notes": "电脑：RX 7900 XT 20GB, ROCm 10.2｜模型：SC117 Qwen4-35B-A3B abliterated GSQ-RCO IQ3_S｜配置：0.2.34 / engine 0.1.84 + 本地 #8139 #8430 #8433 移植, PP890 融合 MoE prefill (gfx1100), HIP q4_lite, DFlash2, 512K, int8 KV, BF16 n-gram direct, prefill 16384｜说明：2026-12-18 调优后完整测试，每档 5 次取平均",
+ "notes": "PC: RX 7900 XT 20 GB, ROCm 10.2 | Model: SC117 Qwen4-35B-A3B abliterated GSQ-RCO IQ3_S | Config: 0.2.34 / engine 0.1.84 + local ports of #8139 #8430 #8433, PP890 fused MoE prefill (gfx1100), HIP q4_lite, DFlash2, 512K, int8 KV, BF16 n-gram direct, prefill 16384 | Notes: 2026-12-18, full run after tuning, 5 runs a length, averaged",
  "maxTokens": 512,
  "rows": [
   {
@@ -231,5 +231,6 @@
     261.67
    ]
   }
- ]
+ ],
+ "label": "2026-12-18"
 }
