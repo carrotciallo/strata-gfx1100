@@ -2439,7 +2439,9 @@ __global__ void __launch_bounds__(THREADS) gr_up_q8_kernel(GrMulti m, const floa
 
 // STRATA_HC_Q8 on HIP gfx12: gr_up_q8_kernel with 32 columns / 512 threads a block, so a block owns a whole q8_1 group
 // (STRATA_QFUSE_HC: no counter, no fence; the same arithmetic per value as gr_up_q8_kernel)
-template <int T, int G = 1>
+// PF (STRATA_GR_Q32_PF=1, needs every row of a warp in one group): the weight rows are loaded before the norm and the
+// partial-row reduction, so their memory latency overlaps that prologue.  The same values reach the same arithmetic.
+template <int T, int G = 1, bool PF = false>
 __global__ void __launch_bounds__(Q32_THREADS) gr_up_q8_q32_kernel(GrMulti m, const float* __restrict__ part,
                                                            const float* __restrict__ ssg) {
     __shared__ __align__(16) float lo[T][LR];
@@ -2484,6 +2486,8 @@ __global__ void __launch_bounds__(Q32_THREADS) gr_up_q8_q32_kernel(GrMulti m, co
             }
         }
     };
+    static_assert(!PF || NG == 1, "PF loads every row of a warp up front");
+    if constexpr (PF) load_grp(0, 0);
     if (t < T * HC) {
         const int k = t / HC, c = t - k * HC;
         float ss = 0.0f;
@@ -2493,17 +2497,29 @@ __global__ void __launch_bounds__(Q32_THREADS) gr_up_q8_q32_kernel(GrMulti m, co
         rsS[k][c] = r;
         if (blockIdx.x == 0) m.a[k].rs[c] = r;
     }
-    __syncthreads();
+    if constexpr (!PF) __syncthreads();   // PF: each thread below derives the norms it needs itself (the same expression)
     for (int i = t; i < T * PR; i += Q32_THREADS) {
         const int k = i / PR, r = i - k * PR;
         if (r >= LR && (blockIdx.x != 0 || (m.a[k].w_inject == nullptr && m.a[k].q8_inject == nullptr))) continue;
+        float rsl[HC];
+#pragma unroll
+        for (int c = 0; c < HC; ++c) {
+            if constexpr (PF) {
+                float ss = 0.0f;
+#pragma unroll
+                for (int j = 0; j < Q8_CPS; ++j) ss += ssg[k * Q8_NKC + c * Q8_CPS + j];
+                rsl[c] = rsqrtf(ss / (float) N + m.a[k].eps);
+            } else {
+                rsl[c] = rsS[k][c];
+            }
+        }
         float sum = 0.0f;
 #pragma unroll
         for (int c = 0; c < HC; ++c) {
             float p = 0.0f;
 #pragma unroll
             for (int j = 0; j < Q8_CPS; ++j) p += part[((size_t) k * Q8_NKC + c * Q8_CPS + j) * PR + r];
-            sum = fmaf(rsS[k][c], p, sum);
+            sum = fmaf(rsl[c], p, sum);
         }
         if (r < LR) {
             const float x = sum / (float) HC;
@@ -2516,7 +2532,7 @@ __global__ void __launch_bounds__(Q32_THREADS) gr_up_q8_q32_kernel(GrMulti m, co
 #pragma unroll
     for (int sg = 0; sg < NG; ++sg) {
         const int bf = 0;
-        load_grp(sg * G, 0);
+        if constexpr (!PF) load_grp(sg * G, 0);
 #pragma unroll
         for (int gg = 0; gg < G; ++gg) {
             const int r = warp + (sg * G + gg) * Q32_WARPS;
@@ -2555,11 +2571,12 @@ __global__ void __launch_bounds__(Q32_THREADS) gr_up_q8_q32_kernel(GrMulti m, co
 #pragma unroll
         for (int c = 0; c < HC; ++c) sum += g[k][c][col];
         m.a[k].mixed[d0 + col] = sum / (float) HC;
+        if constexpr (PF) g[k][0][col] = sum / (float) HC;   // the tail reads it back from LDS, not from global memory
     }
     __syncthreads();
     // the block owns the whole q8_1 group (32 columns): quantize it here (gr_up_q32_kernel's tail), no counter, no fence
     if (m.a[0].q8_mixed != nullptr && warp < T) {
-        const float xi = m.a[warp].mixed[d0 + lane];
+        const float xi = PF ? g[warp][0][lane] : m.a[warp].mixed[d0 + lane];
         float amax = fabsf(xi), sum = xi;
 #pragma unroll
         for (int o = 16; o > 0; o >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xffffffffu, amax, o));
@@ -5824,7 +5841,9 @@ template <int T> void launch_q8_t(const GrMulti& m, float* part, float* ssg, cud
 #if !STRATA_GR_FAST_BUILD
     if (m.a[0].q8_mixed != nullptr && qfuse_hc_local()) {   // HIP (not gfx906): the block owns a q8_1 group
         static const int upg = [] { const char* v = std::getenv("STRATA_GR_Q32_G"); const int g = v ? std::atoi(v) : 1; return g == 2 || g == 4 || g == 8 ? g : 1; }();
-        if (upg == 2) gr_up_q8_q32_kernel<T, 2><<<Q32_BLOCKS, Q32_THREADS, 0, st>>>(m, part, ssg);
+        static const bool uppf = [] { const char* v = std::getenv("STRATA_GR_Q32_PF"); return v && std::atoi(v) == 1; }();
+        if (uppf) gr_up_q8_q32_kernel<T, 8, true><<<Q32_BLOCKS, Q32_THREADS, 0, st>>>(m, part, ssg);
+        else if (upg == 2) gr_up_q8_q32_kernel<T, 2><<<Q32_BLOCKS, Q32_THREADS, 0, st>>>(m, part, ssg);
         else if (upg == 4) gr_up_q8_q32_kernel<T, 4><<<Q32_BLOCKS, Q32_THREADS, 0, st>>>(m, part, ssg);
         else if (upg == 8) gr_up_q8_q32_kernel<T, 8><<<Q32_BLOCKS, Q32_THREADS, 0, st>>>(m, part, ssg);
         else gr_up_q8_q32_kernel<T, 1><<<Q32_BLOCKS, Q32_THREADS, 0, st>>>(m, part, ssg);
