@@ -330,6 +330,11 @@ void nc_kquant_experts_gpu_batched(
     cudaStream_t stream,
     const uint8_t* latent_act_pre = nullptr);
 
+// RDNA3 INT8 WMMA routed-expert w1 (Q3_K) for groups of up to 32 tokens (nc_moe_wmma.cu). NC_MOE_WMMA=0 turns it off.
+bool nc_moe_wmma_on();
+void nc_moe_w1_q3k_wmma(const uint8_t* latent_img, const GpuExpertGroup* d_groups, const int32_t* tok_ids, int n_groups,
+                        __nv_bfloat16* inter_out, int L, int I, size_t col_bytes, float clamp_scale, cudaStream_t stream);
+
 void nc_kquant_experts_gpu_grouped(
     NcQuantType w1_qt, NcQuantType w2_qt,
     const __nv_bfloat16* latent_in, int n_tokens,

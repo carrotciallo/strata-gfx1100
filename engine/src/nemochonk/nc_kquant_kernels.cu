@@ -1801,10 +1801,13 @@ void nc_kquant_experts_gpu_grouped(
 
     const size_t i_dsz = nc_act_img_dsz(inter_dim);
     const size_t i_cs  = nc_act_img_col_bytes(inter_dim);
-    uint8_t* fused_i_q8 = ((inter_dim & 31) == 0) ? inter_act_scratch : nullptr;
+    const bool wmma_w1 = w1_qt == NcQuantType::Q3_K && n_tokens >= 32 && nc_moe_wmma_on() && (latent_dim & 255) == 0;
+    uint8_t* fused_i_q8 = ((inter_dim & 31) == 0 && !wmma_w1) ? inter_act_scratch : nullptr;
 
     dim3 g1((inter_dim + 31) / 32, n_groups);
-    switch (w1_qt) {
+    if (wmma_w1) {
+        nc_moe_w1_q3k_wmma(w1_lat_img, d_groups, w1_tok_ids, n_groups, inter_scratch, latent_dim, inter_dim, l_cs, clamp_scale, stream);
+    } else switch (w1_qt) {
         case NcQuantType::Q4_K: k_kquant_moe_w1_grouped<NcQuantType::Q4_K><<<g1, 256, 0, stream>>>(w1_lat_img, d_groups, w1_tok_ids, n_groups, inter_scratch, fused_i_q8, latent_dim, inter_dim, l_cs, l_dsz, i_cs, i_dsz, clamp_scale); break;
         case NcQuantType::Q6_K: k_kquant_moe_w1_grouped<NcQuantType::Q6_K><<<g1, 256, 0, stream>>>(w1_lat_img, d_groups, w1_tok_ids, n_groups, inter_scratch, fused_i_q8, latent_dim, inter_dim, l_cs, l_dsz, i_cs, i_dsz, clamp_scale); break;
         case NcQuantType::Q5_K: k_kquant_moe_w1_grouped<NcQuantType::Q5_K><<<g1, 256, 0, stream>>>(w1_lat_img, d_groups, w1_tok_ids, n_groups, inter_scratch, fused_i_q8, latent_dim, inter_dim, l_cs, l_dsz, i_cs, i_dsz, clamp_scale); break;
