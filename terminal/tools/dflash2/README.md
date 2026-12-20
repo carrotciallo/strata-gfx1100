@@ -56,4 +56,29 @@ Measured 2026-12-20 on an RX 7900 XT, Q3_K_M target, greedy 512 tokens, every ge
 
 A verify forward costs 11.2 ms at 1 token, 18.4 ms at 4 and 39 ms at 8 (32K context), so window 4 is the useful
 limit. Estimated gain: about 1.3 to 1.5x on code, JSON and reasoning, none on English, and a slowdown on Chinese.
-Not implemented in the engine.
+
+A 4-row block (3 drafts) keeps nearly all of the window-4 acceptance (`--blocks 16,8,6,4`, headnorm, window 4):
+code 2.93 / 2.84, JSON 3.19 / 3.12, reasoning 2.49 / 2.58 for 16 / 4 rows.
+
+### In the engine: `strata-nemochonk --dflash2 DIR`
+
+`nc_dflash2.cu` runs the drafter with the `headnorm` taps, a 4-row block and Q8_0 weights (0.88 GiB). A draft stops at
+the first pick whose head probability within the top 32 is below 0.5; after an empty draft the next 2, 4, ... 32 steps
+decode without one. Measured 2026-12-20, RX 7900 XT, 8K context, greedy 512 tokens, `strata-nemochonk --chat`:
+
+| Prompt | Without | `--dflash2` |
+| --- | --- | --- |
+| JSON | 90.3 tok/s | 121.9 tok/s |
+| Python code | 81.7 tok/s | 96-99 tok/s |
+| Reasoning (low) | 75.2 tok/s | 87.3 tok/s |
+| Chinese prose | 87.1 tok/s | 83.2 tok/s |
+
+The JSON and reasoning rows were measured before the empty-draft backoff was added.
+
+Verify forwards cost more than in the bench above: 16.8 / 22.2 / 25.5 ms for 2 / 3 / 4 tokens (decode about 12 ms),
+because a wider window needs more experts that are not in VRAM. On `llm_bench.py` (repeat a list of random words,
+1K-64K) `--dflash2` alone lost 9% decode (75.6 vs 83.1 tok/s): the drafter rarely hits there and its 0.92 GiB cost
+expert slots. With `--lookup 3` added the same run decoded 141 tok/s.
+
+Greedy output with `--dflash2` is not byte-identical to plain decode: a 4-token verify forward rounds differently
+from a 1-token one, so near ties can flip.

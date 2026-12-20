@@ -146,6 +146,7 @@ void print_usage() {
         "  --mtp-sample 0|1       Use MTP drafts for --temp > 0 too, via exact speculative sampling (default: 1)\n"
         "  --mmproj PATH          Pixtral GGUF vision projector (mmproj-q8_0.gguf)\n"
         "  --image PATH           Image file to attach to --chat (requires --mmproj)\n"
+        "  --dflash2 DIR          DFlash2 drafter directory (config.json + model.safetensors); drafts 3 tokens per step\n"
         "  --lookup N             N-gram / suffix lookup min match (0 = off, 3 = recommended)\n"
         "  --lookup-max-t N       Max suffix lookup draft tokens 1..5 (default: 5)\n"
         "  --dump-taps DIR        Dump FP32 layer taps & top-32 logits for parity verification\n"
@@ -652,7 +653,7 @@ int run_serve(NcEngine& eng, const NcEngineOpts& opts) {
                     finish = "stopped";
                     break;
                 }
-                if ((pl.mtp_loaded || opts.lookup_min_match > 0) && (temp <= 0.0f || opts.mtp_sample)) {
+                if ((pl.mtp_loaded || opts.lookup_min_match > 0 || !opts.dflash2_dir.empty()) && (temp <= 0.0f || opts.mtp_sample)) {
                     std::vector<int> step_toks;
                     const bool step_ok = temp <= 0.0f
                         ? eng.step_mtp_greedy(next_id, opts.mtp_depth, step_toks, err)
@@ -819,6 +820,7 @@ int main(int argc, char** argv) {
         else if (a == "--cuda-graph") opts.cuda_graph = (std::atoi(nx().c_str()) != 0) ? 1 : 0;
         else if (a == "--mtp-sample") opts.mtp_sample = (std::atoi(nx().c_str()) != 0);
         else if (a == "--mmproj") opts.mmproj_path = nx();
+        else if (a == "--dflash2") opts.dflash2_dir = nx();
         else if (a == "--image") image_path = nx();
         else if (a == "--lookup") opts.lookup_min_match = std::atoi(nx().c_str());
         else if (a == "--lookup-max-t") opts.lookup_max_t = std::atoi(nx().c_str());
@@ -969,7 +971,7 @@ int main(int argc, char** argv) {
                 int generated = 0;
                 while (generated < bench_tg) {
                     if (next_id == TekkenTokenizer::ID_EOS) next_id = 1500 + (generated % 5000);
-                    if (opts.load_mtp || opts.lookup_min_match > 0) {
+                    if (opts.load_mtp || opts.lookup_min_match > 0 || !opts.dflash2_dir.empty()) {
                         std::vector<int> step_toks;
                         if (!eng.step_mtp_greedy(next_id, opts.mtp_depth, step_toks, err)) {
                             std::fprintf(stderr, "BENCH ERROR (mtp): %s\n", err.c_str());
@@ -992,7 +994,7 @@ int main(int argc, char** argv) {
                 const auto& st = eng.stats();
                 double hit_pct = st.total_expert_lookups > 0
                     ? (100.0 * (double)(st.vram_expert_hits + st.peer_expert_hits) / (double)st.total_expert_lookups) : 0.0;
-                const char* mode_lbl = (opts.load_mtp && opts.lookup_min_match > 0) ? "MTP+Lookup"
+                const char* mode_lbl = !opts.dflash2_dir.empty() ? "DFlash2" : (opts.load_mtp && opts.lookup_min_match > 0) ? "MTP+Lookup"
                                      : (opts.load_mtp ? "MTP" : (opts.lookup_min_match > 0 ? "Lookup" : "Base"));
                 std::printf("| %s | %d | %d | %d | %.2f | %.2f | %.1f%% | %llu |\n",
                             mode_lbl,
@@ -1119,7 +1121,7 @@ int main(int argc, char** argv) {
         if (next_id == TekkenTokenizer::ID_EOS) break;
         if (gen_cnt >= gen_n) break;
 
-        if ((opts.load_mtp || opts.lookup_min_match > 0) && (temp <= 0.0f || opts.mtp_sample)) {
+        if ((opts.load_mtp || opts.lookup_min_match > 0 || !opts.dflash2_dir.empty()) && (temp <= 0.0f || opts.mtp_sample)) {
             std::vector<int> step_toks;
             const bool step_ok = temp <= 0.0f
                 ? eng.step_mtp_greedy(next_id, opts.mtp_depth, step_toks, err)

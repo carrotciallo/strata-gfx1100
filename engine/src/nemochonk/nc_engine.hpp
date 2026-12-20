@@ -50,6 +50,7 @@ struct NcEngineOpts {
     NcKvType kv_type = NcKvType::BF16;  // --kv: DSA K/V cache format (bf16 | q8_0 | q4_0)
     NcKvType idx_k_type = NcKvType::BF16;  // --idx-k: DSA index-key cache format (bf16 | q8_0)
     std::string mmproj_path;            // --mmproj PATH: optional GGUF Pixtral vision projector
+    std::string dflash2_dir;            // --dflash2 DIR: DFlash2 drafter (config.json + model.safetensors)
     std::string dump_taps_dir;          // optional directory to dump FP32 layer taps for parity checks
     bool quiet = false;
 };
