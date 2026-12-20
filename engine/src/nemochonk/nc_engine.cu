@@ -233,7 +233,8 @@ struct DsaCache {
     NcKvType kv_type = NcKvType::BF16;
     void* k_cache = nullptr;
     void* v_cache = nullptr;
-    __nv_bfloat16* idx_k_cache = nullptr;
+    NcKvType idx_type = NcKvType::BF16;  // --idx-k: index-key rows, BF16 or Q8_0 blocks
+    void* idx_k_cache = nullptr;
     NcVmmRange k_vmm;
     NcVmmRange v_vmm;
     NcVmmRange idx_vmm;
@@ -812,7 +813,7 @@ struct NcEngine::Impl {
         const size_t kv_row_b = nc_kv_row_bytes(cfg.head_dim, dc.kv_type);
         const int64_t ck = kv_chunks_for_bytes(tokens, kv_row_b, gran);
         const int64_t cv = kv_chunks_for_bytes(tokens, kv_row_b, gran);
-        const int64_t ci = kv_chunks_for_bytes(tokens, (size_t)cfg.dsa_head_dim * sizeof(__nv_bfloat16), gran);
+        const int64_t ci = kv_chunks_for_bytes(tokens, nc_kv_row_bytes(cfg.dsa_head_dim, dc.idx_type), gran);
         auto take_fn = [&]() -> uint64_t {
             uint64_t h = nc_vmm_chunk_new(g.dev_id, gran);
             if (h != 0) return h;
@@ -830,11 +831,13 @@ struct NcEngine::Impl {
 
     bool alloc_dsa_cache(GpuCtx& g, DsaCache& dc, const NcConfig& cfg, const NcEngineOpts& opts, std::string& err) {
         dc.kv_type = opts.kv_type;
+        dc.idx_type = opts.idx_k_type;
         const size_t kv_row_b = nc_kv_row_bytes(cfg.head_dim, dc.kv_type);
+        const size_t idx_row_b = nc_kv_row_bytes(cfg.dsa_head_dim, dc.idx_type);
         if (!opts.elastic) {
             if (!(dc.k_cache     = g.dev_alloc<uint8_t>((size_t)opts.max_ctx * kv_row_b, err))) return false;
             if (!(dc.v_cache     = g.dev_alloc<uint8_t>((size_t)opts.max_ctx * kv_row_b, err))) return false;
-            if (!(dc.idx_k_cache = g.dev_alloc<__nv_bfloat16>((size_t)opts.max_ctx * cfg.dsa_head_dim, err))) return false;
+            if (!(dc.idx_k_cache = g.dev_alloc<uint8_t>((size_t)opts.max_ctx * idx_row_b, err))) return false;
             return true;
         }
         if (nc_vmm_granularity(g.dev_id) == 0) {
@@ -843,13 +846,13 @@ struct NcEngine::Impl {
         }
         if (!dc.k_vmm.reserve(g.dev_id, (uint64_t)opts.max_ctx * kv_row_b) ||
             !dc.v_vmm.reserve(g.dev_id, (uint64_t)opts.max_ctx * kv_row_b) ||
-            !dc.idx_vmm.reserve(g.dev_id, (uint64_t)opts.max_ctx * cfg.dsa_head_dim * 2)) {
+            !dc.idx_vmm.reserve(g.dev_id, (uint64_t)opts.max_ctx * idx_row_b)) {
             err = "CUDA VMM reserve failed for DSA KV cache on GPU " + std::to_string(g.dev_id);
             return false;
         }
         dc.k_cache     = reinterpret_cast<void*>(dc.k_vmm.base());
         dc.v_cache     = reinterpret_cast<void*>(dc.v_vmm.base());
-        dc.idx_k_cache = reinterpret_cast<__nv_bfloat16*>(dc.idx_vmm.base());
+        dc.idx_k_cache = reinterpret_cast<void*>(dc.idx_vmm.base());
         const int init_tok = std::min(opts.max_ctx, std::max(256, opts.kv_init_tokens));
         if (!map_dsa_to_tokens(g, dc, cfg, init_tok, nullptr, err)) return false;
         g.elastic_dsas.push_back(&dc);
@@ -914,7 +917,7 @@ struct NcEngine::Impl {
                 };
                 shrink_one(dc->k_vmm, kv_row_b);
                 shrink_one(dc->v_vmm, kv_row_b);
-                shrink_one(dc->idx_vmm, (size_t)cfg.dsa_head_dim * sizeof(__nv_bfloat16));
+                shrink_one(dc->idx_vmm, nc_kv_row_bytes(cfg.dsa_head_dim, dc->idx_type));
             }
             g.kv_mapped_tokens = init_tok;
             if (!freed.empty() && g.elastic_exp_vmm.chunks() > 0) {
@@ -2111,7 +2114,7 @@ struct NcEngine::Impl {
 
         nc_kv_cache_append(p_k, p_v, c.k_cache, c.v_cache, pos_start, T, cfg.head_dim, g.stream, c.kv_type);
         nc_layernorm_bf16(p_ik, d.idx_k_norm_w, d.idx_k_norm_b, g.d_idx_kn, T, idx_k_dim, cfg.dsa_norm_eps, g.stream);
-        nc_idx_k_cache_append(g.d_idx_kn, c.idx_k_cache, pos_start, T, idx_k_dim, g.stream);
+        nc_idx_k_cache_append(g.d_idx_kn, c.idx_k_cache, pos_start, T, idx_k_dim, g.stream, c.idx_type);
 
         const int32_t* sparse_ptr = nullptr;
         if (pos_start + T > cfg.dsa_topk) {
@@ -2130,7 +2133,7 @@ struct NcEngine::Impl {
                                     g.d_idx_scores,
                                     g.d_idx_topk + (size_t)t0 * cfg.dsa_topk,
                                     pos_start + t0, tc, cfg.dsa_n_heads, cfg.dsa_head_dim, cfg.dsa_topk,
-                                    g.stream, g.d_idx_topk_scratch, nc_tc_ok(g.sm_version));
+                                    g.stream, g.d_idx_topk_scratch, nc_tc_ok(g.sm_version), false, c.idx_type);
             }
             sparse_ptr = g.d_idx_topk;
         }
@@ -3221,6 +3224,10 @@ bool NcEngine::load(const NcEngineOpts& opts, std::string& err) {
         err = "Quantized KV cache (--kv q8_0/q4_0) requires head_dim % 32 == 0 (got " + std::to_string(cfg_.head_dim) + ")";
         return false;
     }
+    if (opts.idx_k_type != NcKvType::BF16 && cfg_.dsa_head_dim != 128) {
+        err = "--idx-k q8 needs a DSA index head of 128 (got " + std::to_string(cfg_.dsa_head_dim) + ")";
+        return false;
+    }
     if (opts.load_mtp && !opts.mtp_dir.empty()) {
         if (NcGgufDir::is_gguf_path(opts.mtp_dir)) {
             if (!impl_->mtp_gguf.open(opts.mtp_dir, err)) return false;
@@ -3468,7 +3475,7 @@ bool NcEngine::load(const NcEngineOpts& opts, std::string& err) {
         }
         const size_t kv_row_b = nc_kv_row_bytes(cfg_.head_dim, opts.kv_type);
         const size_t kv_est = (size_t)opts.max_ctx * (size_t)cfg_.num_dsa_layers *
-                              (2u * kv_row_b + (size_t)cfg_.dsa_head_dim * 2u);
+                              (2u * kv_row_b + nc_kv_row_bytes(cfg_.dsa_head_dim, opts.idx_k_type));
         const size_t need_b = model_bytes + kv_est;
         const size_t headroom = (sum_free_b > need_b) ? (sum_free_b - need_b) : 0;
         const bool allow_1024 = (opts.peer_device >= 0 || n_gpus > 1 || sum_free_b >= (20ULL << 30));
@@ -4185,11 +4192,12 @@ bool NcEngine::load(const NcEngineOpts& opts, std::string& err) {
 
     double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     if (!opts.quiet) {
-        std::fprintf(stderr, "[nc] Loaded in %.2fs | CPU=%d thr (mxfp4=%s, sk=%s) | FP8=%d KQ_lin=%d KQ_exp=%d SK=%d | P2P=%d | overlap=%d | promote=%d | MTP=%d | eprof=%d | kv=%s | chunk=%d\n",
+        std::fprintf(stderr, "[nc] Loaded in %.2fs | CPU=%d thr (mxfp4=%s, sk=%s) | FP8=%d KQ_lin=%d KQ_exp=%d SK=%d | P2P=%d | overlap=%d | promote=%d | MTP=%d | eprof=%d | kv=%s | idx-k=%s | chunk=%d\n",
                      load_s, impl_->cpu_pool->num_threads(), active_mxfp4_cpu_isa(), strata::quant::sk::active_sk_isa(),
                      impl_->fp8_linear_count, impl_->kquant_linear_count, impl_->kquant_expert_count, impl_->sk_expert_count,
                      (int)impl_->p2p_ok, (int)opts.shortcut_overlap, opts.promote_thresh, (int)impl_->mtp.loaded,
-                     (int)placement_.eprof_loaded, nc_kv_type_name(opts.kv_type), opts_.max_chunk);
+                     (int)placement_.eprof_loaded, nc_kv_type_name(opts.kv_type),
+                     nc_kv_type_name(opts.idx_k_type), opts_.max_chunk);
         for (int gi = 0; gi < n_gpus; ++gi) {
             const auto& g = impl_->gpus[(size_t)gi];
             const char* pf_tag = nc_use_fp32_prefill(g.dev_id) ? "FP32-SIMT"

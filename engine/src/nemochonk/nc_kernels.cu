@@ -2581,7 +2581,7 @@ __global__ void k_kv_cache_append_q8_0(const __nv_bfloat16* __restrict__ k,
     };
 
     quant_one(k, k_cache);
-    quant_one(v, v_cache);
+    if (v) quant_one(v, v_cache);  // nullptr: the DSA index-key cache (nc_idx_k_cache_append)
 }
 
 __global__ void k_kv_cache_append_q4_0(const __nv_bfloat16* __restrict__ k,
@@ -2660,18 +2660,27 @@ __global__ void k_idx_k_cache_append(const __nv_bfloat16* __restrict__ k_idx,
     idx_k_cache[(int64_t)(pos_start + t) * D + d] = k_idx[idx];
 }
 
-void nc_idx_k_cache_append(const __nv_bfloat16* k_idx, __nv_bfloat16* idx_k_cache,
-                           int pos_start, int T, int idx_dim, cudaStream_t stream) {
+void nc_idx_k_cache_append(const __nv_bfloat16* k_idx, void* idx_k_cache,
+                           int pos_start, int T, int idx_dim, cudaStream_t stream, NcKvType idx_type) {
+    if (T <= 0) return;
+    if (idx_type == NcKvType::Q8_0) {
+        const int64_t total_blocks = (int64_t)T * (idx_dim >> 5);
+        k_kv_cache_append_q8_0<<<(int)((total_blocks + 7) / 8), 256, 0, stream>>>(
+            k_idx, nullptr, static_cast<uint8_t*>(idx_k_cache), nullptr, pos_start, T, idx_dim);
+        return;
+    }
     int64_t total = (int64_t)T * idx_dim;
     k_idx_k_cache_append<<<(int)((total + 255) / 256), 256, 0, stream>>>(
-        k_idx, idx_k_cache, pos_start, T, idx_dim);
+        k_idx, static_cast<__nv_bfloat16*>(idx_k_cache), pos_start, T, idx_dim);
 }
 
 // Vectorized 128-bit LDG.E.128 DSA Lightning Indexer scorer (8 keys/block, shared Q_idx, ~850 GB/s at 256K!)
+// IDX = Q8_0: the key rows are four 34-byte Q8_0 blocks (fp16 scale + 32 int8), as the --kv q8_0 cache.
+template <NcKvType IDX>
 __global__ void __launch_bounds__(128, 4)
 k_dsa_indexer_scores_vec(const __nv_bfloat16* __restrict__ q_idx,
                          const __nv_bfloat16* __restrict__ w_idx,
-                         const __nv_bfloat16* __restrict__ idx_k_cache,
+                         const void* __restrict__ idx_k_cache,
                          float* __restrict__ scores,
                          int pos_start, int score_stride, int idx_heads, float w_scale) {
     const int t = blockIdx.y;
@@ -2698,13 +2707,27 @@ k_dsa_indexer_scores_vec(const __nv_bfloat16* __restrict__ q_idx,
 
     const int j = blockIdx.x * 8 + hw;
     const bool valid = (j <= q_pos);
-    const uint4 kb = valid
-        ? __ldg(reinterpret_cast<const uint4*>(idx_k_cache + (int64_t)j * 128) + slane)
-        : make_uint4(0u, 0u, 0u, 0u);
-    const float2 k01 = nc_bf162_to_f32x2_dev(kb.x);
-    const float2 k23 = nc_bf162_to_f32x2_dev(kb.y);
-    const float2 k45 = nc_bf162_to_f32x2_dev(kb.z);
-    const float2 k67 = nc_bf162_to_f32x2_dev(kb.w);
+    float2 k01, k23, k45, k67;
+    if constexpr (IDX == NcKvType::Q8_0) {
+        float kf[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        if (valid) {
+            const uint8_t* bp = static_cast<const uint8_t*>(idx_k_cache) + (int64_t)j * (4 * 34) + (slane >> 2) * 34;
+            const float d = __half2float(__ushort_as_half((uint16_t)(bp[0] | (bp[1] << 8))));
+            const int8_t* qs = reinterpret_cast<const int8_t*>(bp + 2 + ((slane & 3) << 3));
+            #pragma unroll
+            for (int i = 0; i < 8; ++i) kf[i] = d * (float)qs[i];
+        }
+        k01 = make_float2(kf[0], kf[1]); k23 = make_float2(kf[2], kf[3]);
+        k45 = make_float2(kf[4], kf[5]); k67 = make_float2(kf[6], kf[7]);
+    } else {
+        const uint4 kb = valid
+            ? __ldg(reinterpret_cast<const uint4*>(static_cast<const __nv_bfloat16*>(idx_k_cache) + (int64_t)j * 128) + slane)
+            : make_uint4(0u, 0u, 0u, 0u);
+        k01 = nc_bf162_to_f32x2_dev(kb.x);
+        k23 = nc_bf162_to_f32x2_dev(kb.y);
+        k45 = nc_bf162_to_f32x2_dev(kb.z);
+        k67 = nc_bf162_to_f32x2_dev(kb.w);
+    }
 
     float total = 0.0f;
     for (int h = 0; h < idx_heads; ++h) {
@@ -3044,25 +3067,31 @@ __global__ void k_dsa_finish11(const float* __restrict__ scores, int topk,
 }
 
 void nc_dsa_indexer_topk(const __nv_bfloat16* q_idx, const __nv_bfloat16* w_idx,
-                         const __nv_bfloat16* idx_k_cache,
+                         const void* idx_k_cache,
                          float* score_scratch, int32_t* topk_out,
                          int pos_start, int T, int idx_heads, int idx_dim, int topk,
-                         cudaStream_t stream, uint32_t* topk_scratch, bool use_tc, bool scores_only) {
+                         cudaStream_t stream, uint32_t* topk_scratch, bool use_tc, bool scores_only,
+                         NcKvType idx_type) {
     int max_kv = pos_start + T;
     float w_scale = 1.0f / sqrtf((float)(idx_dim * idx_heads));
 #if !defined(STRATA_USE_HIP)
-    if (use_tc && T >= 16 && idx_dim == 128 && idx_heads <= 8) {
+    if (use_tc && idx_type == NcKvType::BF16 && T >= 16 && idx_dim == 128 && idx_heads <= 8) {
         dim3 grid_tc((max_kv + 31) / 32, (T + 31) / 32);
         k_dsa_indexer_scores_tc<<<grid_tc, 64, 0, stream>>>(
-            q_idx, w_idx, idx_k_cache, score_scratch, pos_start, T, max_kv, idx_heads, w_scale);
+            q_idx, w_idx, static_cast<const __nv_bfloat16*>(idx_k_cache), score_scratch, pos_start, T, max_kv,
+            idx_heads, w_scale);
     } else
 #else
     (void)use_tc;
 #endif
     {
         dim3 grid((max_kv + 7) / 8, T);
-        k_dsa_indexer_scores_vec<<<grid, 128, 0, stream>>>(
-            q_idx, w_idx, idx_k_cache, score_scratch, pos_start, max_kv, idx_heads, w_scale);
+        if (idx_type == NcKvType::Q8_0)
+            k_dsa_indexer_scores_vec<NcKvType::Q8_0><<<grid, 128, 0, stream>>>(
+                q_idx, w_idx, idx_k_cache, score_scratch, pos_start, max_kv, idx_heads, w_scale);
+        else
+            k_dsa_indexer_scores_vec<NcKvType::BF16><<<grid, 128, 0, stream>>>(
+                q_idx, w_idx, idx_k_cache, score_scratch, pos_start, max_kv, idx_heads, w_scale);
     }
 
     if (scores_only) return;

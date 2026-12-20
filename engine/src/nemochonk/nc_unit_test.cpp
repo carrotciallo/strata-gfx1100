@@ -1031,6 +1031,33 @@ static bool test_mqa16_and_256k_dsa_topk() {
     }
     std::printf("[PASS/CHECK] 256K DSA 11-bit parallel radix Top-2048 over 65536 tokens: bad=%d\n", bad);
     if (bad != 0) ok = false;
+
+    // 3) --idx-k q8_0: the same keys stored as Q8_0 blocks score like BF16 and pick nearly the same Top-2048.
+    {
+        uint8_t* dkq = nullptr;
+        cudaMalloc(&dkq, (size_t)KV * nc_kv_row_bytes(ID, NcKvType::Q8_0));
+        nc_idx_k_cache_append(dk, dkq, 0, KV, ID, 0, NcKvType::Q8_0);
+        nc_dsa_indexer_topk(dq, dw, dkq, dsc, dtop, KV - 1, 1, IH, ID, TOPK, nullptr, dscr, false, false,
+                            NcKvType::Q8_0);
+        cudaDeviceSynchronize();
+        std::vector<float> scores_q(KV);
+        cudaMemcpy(scores_q.data(), dsc, (size_t)KV * 4, cudaMemcpyDeviceToHost);
+        cudaMemcpy(gtop.data(), dtop, (size_t)TOPK * 4, cudaMemcpyDeviceToHost);
+        double dot = 0, na = 0, nb = 0;
+        for (int j = 0; j < KV; ++j) {
+            dot += (double)scores[j] * scores_q[j];
+            na += (double)scores[j] * scores[j];
+            nb += (double)scores_q[j] * scores_q[j];
+        }
+        const double cos_q = dot / (std::sqrt(na * nb) + 1e-30);
+        int same = 0;
+        for (int i = 0; i < TOPK; ++i) same += (gtop[i] >= 0 && gtop[i] < KV && seen[gtop[i]]);
+        const bool q_ok = cos_q > 0.9999 && same >= TOPK * 9 / 10;
+        std::printf("[%s] DSA index keys q8_0 vs bf16: score cos=%.7f, Top-%d overlap %d\n",
+                    q_ok ? "PASS/CHECK" : "FAIL", cos_q, TOPK, same);
+        if (!q_ok) ok = false;
+        cudaFree(dkq);
+    }
     cudaFree(dq); cudaFree(dw); cudaFree(dk); cudaFree(dsc); cudaFree(dtop); cudaFree(dscr);
     return ok;
 }
