@@ -2,6 +2,8 @@
 
 A fork of [Niko1221/Strata](https://github.com/Niko1221/Strata) tuned for one AMD card: the **Radeon RX 7900 XT
 (gfx1100, RDNA 3)**. It runs **Qwen4-35B-A3B** locally with the HIP engine, a 512K context and every expert in VRAM.
+It also runs **NemoChonk-Nano-95B-A7B** (Mistral 5 Nano) with a separate GGUF engine: see
+[NemoChonk-Nano](#nemochonk-nano-95b-a7b-mistral-5-nano).
 
 This fork is ROCm only. The desktop app, the Metal (Mac), SYCL (Intel) and CUDA-only parts, and the docs and
 packaging for those systems were removed. For what Strata is and how its Terminal works, read the
@@ -23,6 +25,7 @@ packaging for those systems were removed. For what Strata is and how its Termina
 | f26a6ce54 | `STRATA_CACHE_SPARE_MIB`: empty expert-cache slots above the profile slots, so a prompt loan that fits in them evicts no expert | opt-in |
 | 6ce8ecc3d | ROCm only: the app, Metal, SYCL and CUDA-only parts and their docs removed | - |
 | a7f341613 | The residency table is uploaded after a refill even when the next loan lends no slot (a fix for the spare slots) | on |
+| 169d8f473 | `STRATA_GR_Q32_PF=1`: `gr_up_q8_q32` loads a warp's weight rows before the norm; the kernel 10.5 -> 8.2 us, plain decode +1.3 %, same output tokens | opt-in |
 
 The PP890 path needs both a CMake option and two environment variables (below). Without them the build gives the same
 numbers as without the commit.
@@ -95,6 +98,72 @@ Notes for this model on this card:
   (upstream #8373). Do not add YaRN or `--rope-scaling`: it slows prefill.
 - The n-gram table is read at random. On btrfs, put it in a directory with `chattr +m` before you copy it in. A
   compressed copy made decode 13 % slower here.
+
+## NemoChonk-Nano-95B-A7B (Mistral 5 Nano)
+
+`strata-nemochonk` is upstream's GGUF engine for this model, built for HIP. The model has 95B weights and 7B active,
+so most experts stay in host RAM and the CPU runs the ones that miss the VRAM cache. These commits are on top of
+upstream's code, oldest first:
+
+| Commit | Change | Default |
+| --- | --- | --- |
+| 43e880dbe | Port the NemoChonk GGUF engine from upstream (the NemoChonk files only, no merge) | - |
+| de2e380e3 | Pictures through the prefix cache, read by the fork's Pixtral encoder | on |
+| 71dc8ba3e | `--idx-k q8_0`: the DSA index keys stored as Q8_0 blocks (136 instead of 256 bytes a row) | opt-in |
+| 6115267ec | HTTP: tool-call arguments streamed as they are generated | on |
+| 1e6798fe6 | HTTP: the stream opens before the prefill | on |
+| c59181e4c | Tap recorder and offline DFlash2 acceptance check | opt-in |
+| 7d5fa035c | DFlash2 speculative decoding (`--dflash2 DIR`) | opt-in |
+| ead79cf6b | RDNA3 INT8 WMMA for the routed-expert w1 (Q3_K) in prefill | on |
+| c8220db22 | RDNA3 INT8 WMMA for the routed-expert w2 (Q4_K) in prefill | on |
+| 59205fcd4 | CPU Q3_K/Q4_K expert dot sums kept in vector lanes | on |
+| 95a9e7abd | Prefill runs two chunks in flight | on |
+| 37e3ad42e | Default sampling from the model card: temperature 1.0, top_p 1.0 | on |
+
+`NC_MOE_WMMA=0` turns the WMMA kernels off and `NC_PREFILL_PIPE=0` the two-chunk prefill.
+
+### Measured speed
+
+RX 7900 XT 20 GB, i7-13790F, DDR4-2667, ROCm 10.2, GPU at SCLK 3000 MHz, -70 mV, 270 W, MCLK 1250 MHz. Model: AtomicChat NemoChonk-Nano-95B-A7B
+Preview Uncensored Q3_K_M with the BF16 mmproj loaded. Run config: `--ctx 327680 --kv q8 --idx-k q8 --cpu-threads 12
+--chunk 1024`.
+
+`llm_bench.py` on 2026-12-20 at commit 1e6798fe6 (before the prefill commits), no speculative decoding, 5 runs a
+length, averaged:
+
+| Prompt tokens | 1K | 2K | 4K | 8K | 16K | 32K | 64K |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Prefill tok/s | 730 | 781 | 716 | 759 | 805 | 785 | 779 |
+| Decode tok/s | 84.8 | 84.4 | 77.8 | 86.5 | 85.1 | 82.8 | 80.1 |
+
+The prefill commits, each measured on an 8K prompt against the commit before it:
+
+| Commit | Prefill tok/s |
+| --- | --- |
+| ead79cf6b (WMMA w1) | 856-882 -> 975-991 |
+| c8220db22 (WMMA w2) | 872 without WMMA -> 1012-1016 |
+| 59205fcd4 (CPU dot lanes) | 1008-1037 -> 1221-1243 |
+| 95a9e7abd (two chunks in flight) | 1217-1229 -> 1373-1386 |
+
+Decode did not change with them. The full length sweep was not rerun after them.
+
+DFlash2 (7d5fa035c), 8K context, greedy, 512 tokens: JSON 90.3 -> 121.9 tok/s, Python code 81.7 -> 96-99,
+reasoning 75.2 -> 87.3, Chinese prose 87.1 -> 83.2. It helps code and JSON and costs a little on Chinese. Details:
+[terminal/tools/dflash2/README.md](terminal/tools/dflash2/README.md).
+
+Other measurements on the same machine:
+
+- `--idx-k q8_0`: 4676 VRAM expert slots against 4564 with bf16. Over 65,536 random keys the index scores match bf16
+  at cos 0.9999959 and pick 2043 of the same Top-2048.
+- The picture encoder stays loaded: decode 56-64 tok/s with it against 63-70 without it (4564 against 4704 VRAM
+  expert slots).
+
+### Sampling
+
+Use the model card's sampling: temperature 1.0, top_p 1.0, min_p 0.005, and set `reasoning_effort` yourself (the
+server's default is `low`, the card's is `high`). Greedy decoding loops on long answers. With 4000-token answers,
+2 of 4 long prompts looped at temperature 0, and also at 0.0001 without speculative decoding. None looped at 1.0.
+Since 37e3ad42e the engine's default is 1.0. A client that sends `temperature: 0` still gets greedy decoding.
 
 ## Taking changes from upstream
 
