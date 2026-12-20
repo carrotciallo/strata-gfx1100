@@ -18,9 +18,9 @@ UNIT = 'strata-qwen4.service'
 URL = 'http://127.0.0.1:8080'
 STATE = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'strata-qwen4'
 SPILL = ROOT.parent / 'Strata-data/conversation-spill'
-MODELS = {'ag': 'agentic387-ud-iq3-xxs', 'abl': 'abliterated-ud-q3-k-xl'}
-NAMES = {'ag': 'agentic', 'abl': 'abliterated'}
-LIMIT = {'ag': 49152, 'abl': 16384}
+MODELS = {'abl': 'abliterated-ud-q3-k-xl'}
+NAMES = {'abl': 'abliterated'}
+LIMIT = {'abl': 32768}
 
 
 def add_commands(sp: argparse._SubParsersAction) -> None:
@@ -28,7 +28,7 @@ def add_commands(sp: argparse._SubParsersAction) -> None:
                             ('stop', 'stop server'), ('restart', 'restart selected server'),
                             ('load', 'load selected model'), ('unload', 'wait and release VRAM')]:
         sp.add_parser(name, help=help_text)
-    model = sp.add_parser('model', help='list or switch models (ag / abl)')
+    model = sp.add_parser('model', help='list or select model (abl)')
     model.add_argument('target', nargs='?', choices=[*MODELS, *NAMES.values()])
     cache = sp.add_parser('cache', help='SSD conversation caches')
     clear = cache.add_subparsers(dest='action').add_parser('clear', help='remove inactive spill files only')
@@ -51,7 +51,7 @@ def selected() -> str:
     try:
         key = (STATE / 'model').read_text().strip()
     except FileNotFoundError:
-        return 'ag'
+        return 'abl'
     if key not in MODELS:
         raise ValueError('invalid model selection')
     return key
@@ -208,7 +208,7 @@ def run(a: argparse.Namespace) -> int:
                     loaded = running() and api('/health')['loaded']
                     for key, name in MODELS.items():
                         state = ('loaded' if loaded else 'selected') if current == key else 'standby'
-                        print(f'{key:4} {name:26} {state}' + (' (default)' if key == 'ag' else ''))
+                        print(f'{key:4} {name:26} {state}' + (' (default)' if key == 'abl' else ''))
                 elif a.command == 'cache':
                     clear = a.action == 'clear'
                     cache_usage([a.target] if clear and a.target != 'all' else list(MODELS), clear)
@@ -226,13 +226,17 @@ def run(a: argparse.Namespace) -> int:
         key = selected()
         if a.command == 'config':
             if a.target in ('diff', 'check'):
-                ag, abl = (settings(k, check=True) for k in MODELS)
+                checked = {k: settings(k, check=True) for k in MODELS}
                 if a.target == 'check':
-                    print('ag, abl: OK')
+                    print(f"{', '.join(checked)}: OK")
+                elif len(checked) < 2:
+                    print(f"only one model configured: {', '.join(checked)}")
                 else:
-                    for field, value in ag.items():
-                        if value != abl[field]:
-                            print(f'{field}: ag={value} abl={abl[field]}')
+                    keys = list(checked)
+                    first = checked[keys[0]]
+                    for field, value in first.items():
+                        if any(checked[k][field] != value for k in keys[1:]):
+                            print(f"{field}: " + ' '.join(f'{k}={checked[k][field]}' for k in keys))
             else:
                 print(json.dumps(settings(a.target or key), indent=2))
         elif a.command == 'log':
