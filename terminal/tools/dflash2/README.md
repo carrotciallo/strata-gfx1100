@@ -28,3 +28,32 @@ Both are off unless set.
 | `run_eval.py` | Walks the tap file with a few block sizes. |
 | `run_all2.py` | Evaluates every position, resumable: per-anchor correctness and the selector's confidences. |
 | `analyze2.py`, `final_tables.py` | Moved to history/tools/dflash2: policies, and speed estimates from the measured window costs. They read result files that only exist in `C:\dflash2-work` on the original PC. |
+
+## NemoChonk (strata-nemochonk)
+
+The same check for TensorFold's `NemoChonk-Nano-95B-A7B-DFlash2` drafter on the GGUF engine.
+
+- `NC_DF2_TAP_FILE=<file>` makes `strata-nemochonk` write every forwarded row's raw residual streams after the
+  listed blocks (`NC_DF2_TAP_LAYERS`, default `0,10,19,29,39`). Record: `int32 pos, int32 token, float32
+  [taps][R][H]`; header: `"NCDT"`, version 1, H, R, taps, then the block ids. Off unless set.
+- `nc_eval.py <drafter_dir> <gguf> <taps...> [--variants next,headnorm] [--anchors N]` runs the drafter (torch, GPU)
+  on the model's own greedy output and reports tokens per round for the full block and for a verify window of 4.
+  The drafter's tap mode is `block_readout`, which the model card does not define; the script tries readouts
+  (`head`, `next`, `mean`, `sum`, `headnorm`).
+
+Tap files come from `strata-nemochonk --chat "<prompt>" --gen 512 --reasoning none|low` with the variable set.
+
+Measured 2026-12-20 on an RX 7900 XT, Q3_K_M target, greedy 512 tokens, every generated position used as an anchor
+(window 4 / full block, tokens per round; `next` and `headnorm` readouts):
+
+| Prompt | Anchors | `next` | `headnorm` |
+| --- | --- | --- | --- |
+| Python code | 495 | 2.94 / 3.86 | 2.91 / 3.89 |
+| JSON | 495 | 3.07 / 4.11 | 3.20 / 5.04 |
+| Reasoning (low) | 268 | 2.67 / 3.25 | 2.49 / 2.97 |
+| English prose | 275 | 1.91 / 1.98 | 2.07 / 2.17 |
+| Chinese prose | 315 | 1.24 / 1.24 | 1.27 / 1.28 |
+
+A verify forward costs 11.2 ms at 1 token, 18.4 ms at 4 and 39 ms at 8 (32K context), so window 4 is the useful
+limit. Estimated gain: about 1.3 to 1.5x on code, JSON and reasoning, none on English, and a slowdown on Chinese.
+Not implemented in the engine.

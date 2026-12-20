@@ -949,6 +949,12 @@ struct NcEngine::Impl {
     std::vector<PrefixCheckpoint> checkpoints;
     NcPrefixKvTracker prefix_kv;
     std::unique_ptr<strata::spec::SuffixDrafter> suffix_drafter;
+    // NC_DF2_TAP_FILE: every forwarded row's raw residual streams after the listed blocks (NC_DF2_TAP_LAYERS, default
+    // 0,10,19,29,39), for the offline DFlash2 acceptance check (terminal/tools/dflash2). Record: int32 pos, int32 token,
+    // float32 [taps][R][H]; header: "NCDT", version 1, H, R, taps, the block ids.
+    FILE* df2_tap_f = nullptr;
+    std::vector<int> df2_tap_blocks;
+    std::vector<float> df2_tap_rows;  // [chunk][taps][R][H] of the chunk being forwarded
     size_t suffix_synced_len = 0;
     double mtp_accept_ema = 0.70;
     int mtp_eff_depth = 3;
@@ -3131,6 +3137,7 @@ void NcEngine::unload() {
     impl_->gguf.close();
     impl_->mtp_gguf.close();
     impl_->vision.reset();
+    if (impl_->df2_tap_f) { std::fclose(impl_->df2_tap_f); impl_->df2_tap_f = nullptr; }
     impl_->is_gguf = false;
     impl_->has_mtp_gguf = false;
     impl_->mtp_gguf_bpref.clear();
@@ -4188,6 +4195,22 @@ bool NcEngine::load(const NcEngineOpts& opts, std::string& err) {
         impl_->suffix_drafter->configure_from_env();
         impl_->suffix_synced_len = 0;
     }
+    if (const char* tf = std::getenv("NC_DF2_TAP_FILE"); tf && tf[0]) {
+        impl_->df2_tap_blocks = {0, 10, 19, 29, 39};
+        if (const char* tl = std::getenv("NC_DF2_TAP_LAYERS"); tl && tl[0]) {
+            impl_->df2_tap_blocks.clear();
+            for (const char* c = tl; *c;) {
+                impl_->df2_tap_blocks.push_back(std::atoi(c));
+                while (*c && *c != ',') ++c;
+                if (*c == ',') ++c;
+            }
+        }
+        impl_->df2_tap_f = std::fopen(tf, "wb");
+        if (!impl_->df2_tap_f) { err = std::string("cannot open NC_DF2_TAP_FILE ") + tf; return false; }
+        const int32_t hdr[5] = {0x5444434E, 1, cfg_.dim, cfg_.num_residuals, (int32_t)impl_->df2_tap_blocks.size()};
+        std::fwrite(hdr, sizeof(hdr), 1, impl_->df2_tap_f);
+        std::fwrite(impl_->df2_tap_blocks.data(), sizeof(int32_t), impl_->df2_tap_blocks.size(), impl_->df2_tap_f);
+    }
     reset_state();
 
     double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -4691,6 +4714,20 @@ bool NcEngine::forward_input_impl(const int* token_ids, const uint16_t* emb_bf16
                                   cfg_.wide_max_forget, chunk, H, R, g.stream, pb);
                 }
 
+                if (impl_->df2_tap_f) {
+                    const auto it = std::find(impl_->df2_tap_blocks.begin(), impl_->df2_tap_blocks.end(), b);
+                    if (it != impl_->df2_tap_blocks.end()) {
+                        const size_t nt = impl_->df2_tap_blocks.size(), k = (size_t)(it - impl_->df2_tap_blocks.begin());
+                        const size_t row = (size_t)R * H;
+                        impl_->df2_tap_rows.resize((size_t)chunk * nt * row);
+                        std::vector<float> st((size_t)chunk * row);
+                        NC_CUDA_CHECK(cudaStreamSynchronize(g.stream));
+                        NC_CUDA_CHECK(cudaMemcpy(st.data(), g.d_streams, st.size() * sizeof(float), cudaMemcpyDeviceToHost));
+                        for (int t = 0; t < chunk; ++t)
+                            std::memcpy(impl_->df2_tap_rows.data() + ((size_t)t * nt + k) * row, st.data() + (size_t)t * row,
+                                        row * sizeof(float));
+                    }
+                }
                 if (do_dump && done == 0 && (b <= 5 || b == cfg_.num_blocks() - 1)) {
                     char fn[256];
                     std::snprintf(fn, sizeof(fn), "%s/block_%02d_streams.bin", opts_.dump_taps_dir.c_str(), b);
@@ -4699,6 +4736,16 @@ bool NcEngine::forward_input_impl(const int* token_ids, const uint16_t* emb_bf16
             }
         }
 
+        if (impl_->df2_tap_f && !impl_->df2_tap_rows.empty()) {
+            const size_t per = impl_->df2_tap_rows.size() / (size_t)chunk;
+            for (int t = 0; t < chunk; ++t) {
+                const int32_t rec[2] = {(int32_t)(cur_pos_ + t), token_ids ? (int32_t)token_ids[done + t] : -1};
+                std::fwrite(rec, sizeof(rec), 1, impl_->df2_tap_f);
+                std::fwrite(impl_->df2_tap_rows.data() + (size_t)t * per, sizeof(float), per, impl_->df2_tap_f);
+            }
+            std::fflush(impl_->df2_tap_f);
+            impl_->df2_tap_rows.clear();
+        }
         const bool had_prev = (cur_pos_ > 0);
         cur_pos_ += chunk;
         auto& gl = impl_->gpus[(size_t)(n_gpus - 1)];
