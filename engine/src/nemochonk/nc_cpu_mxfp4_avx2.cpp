@@ -258,6 +258,8 @@ void nc_q4k_row_multi_tok_avx2_impl(const uint8_t* row, const NcCpuActQ8_1* cons
     const int nsb = K >> 8;
     const __m256i m4 = _mm256_set1_epi8(0x0F);
     float acc[8] = {};
+    __m256 accv[8];
+    for (int m = 0; m < cnt; ++m) accv[m] = _mm256_setzero_ps();
     for (int sb = 0; sb < nsb; ++sb) {
         const uint8_t* p = row + (size_t)sb * 144u;
         const float d = fp16_u16_to_f32_avx2(rd_u16_avx2(p));
@@ -277,17 +279,23 @@ void nc_q4k_row_multi_tok_avx2_impl(const uint8_t* row, const NcCpuActQ8_1* cons
             wv[2 * g]     = _mm256_and_si256(raw, m4);
             wv[2 * g + 1] = _mm256_and_si256(_mm256_srli_epi16(raw, 4), m4);
         }
+        // Per-block sums stay in vector lanes; one horizontal sum per row and token at the end
+        const __m256i ones = _mm256_set1_epi16(1);
         for (int m = 0; m < cnt; ++m) {
             const NcCpuActQ8_1* a = act_ptrs[m] + (sb << 3);
-            float s = acc[m];
+            __m256 v = accv[m];
+            float mins = 0.0f;
             for (int j = 0; j < 8; ++j) {
-                int dot = dot_u8s8_sum32_avx2(wv[j], _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a[j].qs)));
-                s += (ds[j] * a[j].d) * (float)dot - mn[j] * a[j].s;
+                const __m256i p32 = _mm256_madd_epi16(
+                    _mm256_maddubs_epi16(wv[j], _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a[j].qs))), ones);
+                v = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p32), _mm256_set1_ps(ds[j] * a[j].d), v);
+                mins += mn[j] * a[j].s;
             }
-            acc[m] = s;
+            accv[m] = v;
+            acc[m] -= mins;
         }
     }
-    for (int m = 0; m < cnt; ++m) out_m[m] = acc[m];
+    for (int m = 0; m < cnt; ++m) out_m[m] = acc[m] + hsum256_ps_avx2(accv[m]);
 #else
     (void)row; (void)act_ptrs; (void)K;
     for (int m = 0; m < cnt; ++m) out_m[m] = 0.0f;
@@ -395,7 +403,8 @@ void nc_q3k_row_multi_tok_avx2_impl(const uint8_t* row, const NcCpuActQ8_1* cons
     const __m256i m3 = _mm256_set1_epi8(0x03);
     const __m256i m1 = _mm256_set1_epi8(0x01);
     const __m256i four = _mm256_set1_epi8(4);
-    float acc[8] = {};
+    __m256 accv[8];
+    for (int m = 0; m < cnt; ++m) accv[m] = _mm256_setzero_ps();
     for (int sb = 0; sb < nsb; ++sb) {
         const uint8_t* p = row + (size_t)sb * 110u;
         const __m256i hm = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
@@ -423,19 +432,19 @@ void nc_q3k_row_multi_tok_avx2_impl(const uint8_t* row, const NcCpuActQ8_1* cons
             // low 128-bit lane = first 16 weights (scale sc[2b]), high lane = next 16 (scale sc[2b+1])
             scv[b] = _mm256_set_m128i(_mm_set1_epi16((short)sc[2 * b + 1]), _mm_set1_epi16((short)sc[2 * b]));
         }
+        // Per-block sums stay in vector lanes; one horizontal sum per row and token at the end
         for (int m = 0; m < cnt; ++m) {
             const NcCpuActQ8_1* a = act_ptrs[m] + (sb << 3);
-            float s = acc[m];
+            __m256 v = accv[m];
             for (int b = 0; b < 8; ++b) {
                 __m256i aq = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a[b].qs));
                 const __m256i p16 = _mm256_maddubs_epi16(av[b], _mm256_sign_epi8(aq, qv[b]));
-                const int dot = hsum256_epi32_avx2(_mm256_madd_epi16(p16, scv[b]));
-                s += (d * a[b].d) * (float)dot;
+                v = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_madd_epi16(p16, scv[b])), _mm256_set1_ps(d * a[b].d), v);
             }
-            acc[m] = s;
+            accv[m] = v;
         }
     }
-    for (int m = 0; m < cnt; ++m) out_m[m] = acc[m];
+    for (int m = 0; m < cnt; ++m) out_m[m] = hsum256_ps_avx2(accv[m]);
 #else
     (void)row; (void)act_ptrs; (void)K;
     for (int m = 0; m < cnt; ++m) out_m[m] = 0.0f;
