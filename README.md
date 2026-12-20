@@ -26,6 +26,7 @@ packaging for those systems were removed. For what Strata is and how its Termina
 | 6ce8ecc3d | ROCm only: the app, Metal, SYCL and CUDA-only parts and their docs removed | - |
 | a7f341613 | The residency table is uploaded after a refill even when the next loan lends no slot (a fix for the spare slots) | on |
 | 169d8f473 | `STRATA_GR_Q32_PF=1`: `gr_up_q8_q32` loads a warp's weight rows before the norm; the kernel 10.5 -> 8.2 us, plain decode +1.3 %, same output tokens | opt-in |
+| 09bc4a3a7 | `STRATA_PP890_Q4K_DOWN=1`: lets `Q4_K` down pass `pp890_takes_pair` into `native_h11p_kernel<T_Q4_K>` (UD-Q3_K_XL prefill +22-27 % at 2K-128K) | opt-in |
 
 The PP890 path needs both a CMake option and two environment variables (below). Without them the build gives the same
 numbers as without the commit.
@@ -55,6 +56,30 @@ the 12-19 run is in
 The first follow-up message in a conversation (about 58 new tokens on a 4K or 16K conversation) takes 126 / 137 ms
 with `--short-read 32`, against 174 / 191 ms with the default `--short-read 64` (2026-12-19, the same machine, both
 with the spare slots). With the spare slots a batched read of 30 tokens or more is faster than the token windows.
+
+### Current serving config: UD-Q3_K_XL (2026-12-20)
+
+Same machine, GPU set to 270 W / -70 mV / SCLK 3000 MHz / MCLK 1250 MHz. Model: SC117 Qwen4-35B-A3B abliterated
+**UD-Q3_K_XL** (shard 1 only) with the BF16 n-gram table (`--ple-io direct`). `llm_bench.py`, 5 runs a length,
+averaged, alongside the same-day `GSQ-RCO IQ3_S` run:
+
+| Prompt tokens | 1K | 2K | 4K | 8K | 16K | 32K | 64K | 128K |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Prefill tok/s, UD-Q3_K_XL (100% resident) | 3149 | 3644 | 4457 | 5059 | 5614 | 5841 | 5796 | 5511 |
+| Prefill tok/s, IQ3_S (same day) | 3597 | 4251 | 4465 | 5207 | 5671 | 5800 | 5718 | 5422 |
+| Decode tok/s, UD-Q3_K_XL (100% resident) | 284 | 302 | 285 | 253 | 264 | 268 | 268 | 254 |
+| Decode tok/s, IQ3_S (same day) | 303 | 296 | 280 | 273 | 283 | 272 | 255 | 235 |
+
+![2026-12-20 UD-Q3_K_XL sweep with the same-day IQ3_S run](docs/bench-results/2026-12-20-gfx1100-qwen4-ud-q3-k-xl/llm-bench-full.png)
+
+`UD-Q3_K_XL` has 110 `Q8_0` dense matrices (against 6 in `IQ3_S`), so `STRATA_Q8_PACKED=1` duplicated 1,275 MiB
+of VRAM. Turning off `STRATA_Q8_PACKED` and `STRATA_Q6_PACKED` (while keeping `STRATA_HC_Q8=1`), setting
+`--vram-reserve-mib 128 --kv-resident 4096`, `STRATA_PP890_Q4K_DOWN=1`, `STRATA_CACHE_SPARE_MIB=0`, and
+`--expert-profile terminal/data/qwen4_strp_ranks.bin` fits all 10,240 experts in VRAM (15.03 GiB, zero-doorbell
+graph, `331 MiB` free after window capture / `312 MiB` at request start). On 3 prose prompts (256 tokens, temp 0,
+thinking off), `UD-Q3_K_XL` averaged 175.0 tok/s against 179.8 tok/s for `IQ3_S` (-2.7 %). Raw data and caveats
+(including the 64K-128K `KV streaming OVERFLOW` note for `--kv-resident 4096`):
+[docs/bench-results/2026-12-20-gfx1100-qwen4-ud-q3-k-xl](docs/bench-results/2026-12-20-gfx1100-qwen4-ud-q3-k-xl/README.md).
 
 ## Build
 
