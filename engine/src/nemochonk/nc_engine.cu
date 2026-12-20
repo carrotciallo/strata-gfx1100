@@ -3,8 +3,8 @@
 // MXFP4 + Strata S4_K/S3_K/S2_K routed experts, GDP, DSA MQA, Wide Residual, MTP).
 #include "nc_engine.hpp"
 #include "nc_elastic.hpp"
-#define NC_MMPROJ_STB_IMPL
-#include "nc_mmproj.hpp"
+#include "nc_vision.hpp"
+#include "nc_tekken.hpp"
 #include "strata/spec/suffix_drafter.hpp"
 
 #include <algorithm>
@@ -631,7 +631,11 @@ struct NcEngine::Impl {
     SafetensorsDir st;
     NcGgufDir gguf;
     NcGgufDir mtp_gguf;
-    NcMmprojEncoder mmproj;
+    // Pixtral encoder (--mmproj): loaded before the expert cache is planned, so that the cache leaves its memory free.
+    std::unique_ptr<NcVisionEncoder> vision;
+    // Picture embeddings (BF16 rows of H) for the picture-key tokens of the next prompt, consumed in order.
+    std::vector<uint16_t> pending_emb;
+    size_t pending_row = 0;
     bool is_gguf = false;
     bool has_mtp_gguf = false;
     std::string mtp_gguf_bpref;
@@ -964,6 +968,16 @@ struct NcEngine::Impl {
     }
 
     void stage_token_embeddings(const int* ids, int T, int H, int V, uint16_t* dst_bf16) {
+        stage_vocab_embeddings(ids, T, H, V, dst_bf16);
+        const size_t n_pending = pending_emb.size() / (size_t)H;
+        for (int t = 0; t < T && pending_row < n_pending; ++t) {
+            if (ids[t] < V) continue;  // picture keys (nc_picture_key) sit above the vocabulary
+            std::memcpy(dst_bf16 + (size_t)t * H, pending_emb.data() + pending_row * H, (size_t)H * 2);
+            ++pending_row;
+        }
+    }
+
+    void stage_vocab_embeddings(const int* ids, int T, int H, int V, uint16_t* dst_bf16) {
         if (tok_emb_qtype == NcQuantType::BF16) {
             for (int t = 0; t < T; ++t) {
                 int tid = (ids[t] >= 0 && ids[t] < V) ? ids[t] : 0;
@@ -3113,7 +3127,7 @@ void NcEngine::unload() {
     impl_->st.close();
     impl_->gguf.close();
     impl_->mtp_gguf.close();
-    impl_->mmproj.unload();
+    impl_->vision.reset();
     impl_->is_gguf = false;
     impl_->has_mtp_gguf = false;
     impl_->mtp_gguf_bpref.clear();
@@ -3291,6 +3305,20 @@ bool NcEngine::load(const NcEngineOpts& opts, std::string& err) {
             err = "invalid GPU id " + std::to_string(id);
             return false;
         }
+    }
+
+    if (!opts.mmproj_path.empty()) {
+        impl_->vision = std::make_unique<NcVisionEncoder>();
+        if (!impl_->vision->load(opts.mmproj_path, opts.gpu_ids[0], err)) return false;
+        if (impl_->vision->hparams().out_dim != cfg_.dim) {
+            err = "mmproj projection dim (" + std::to_string(impl_->vision->hparams().out_dim) +
+                  ") != model dim (" + std::to_string(cfg_.dim) + ")";
+            return false;
+        }
+        if (!opts.quiet)
+            std::fprintf(stderr, "[nc] vision: %.2f GiB on GPU %d, %.2f GiB pinned host\n",
+                         impl_->vision->device_bytes() / 1073741824.0, opts.gpu_ids[0],
+                         impl_->vision->pinned_bytes() / 1073741824.0);
     }
 
     const int n_gpus = (int)opts.gpu_ids.size();
@@ -4153,14 +4181,6 @@ bool NcEngine::load(const NcEngineOpts& opts, std::string& err) {
         impl_->suffix_drafter->configure_from_env();
         impl_->suffix_synced_len = 0;
     }
-    if (!opts.mmproj_path.empty()) {
-        if (!impl_->mmproj.load(opts.mmproj_path, opts.gpu_ids[0], err)) return false;
-        if (impl_->mmproj.config().projection_dim != cfg_.dim) {
-            err = "mmproj projection_dim (" + std::to_string(impl_->mmproj.config().projection_dim) +
-                  ") != model dim (" + std::to_string(cfg_.dim) + ")";
-            return false;
-        }
-    }
     reset_state();
 
     double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -4197,8 +4217,15 @@ bool NcEngine::load(const NcEngineOpts& opts, std::string& err) {
     return true;
 }
 
+void NcEngine::set_pending_embeddings(std::vector<uint16_t> rows_bf16) {
+    impl_->pending_emb = std::move(rows_bf16);
+    impl_->pending_row = 0;
+}
+
 void NcEngine::reset_state() {
     cur_pos_ = 0;
+    impl_->pending_emb.clear();
+    impl_->pending_row = 0;
     active_tokens_.clear();
     if (impl_->suffix_drafter) {
         impl_->suffix_drafter->reset();
@@ -5009,19 +5036,42 @@ bool NcEngine::step_mtp_impl(int last_token, int depth, const NcSamplingParams* 
 }
 
 bool NcEngine::has_mmproj() const {
-    return impl_ && impl_->mmproj.is_loaded();
+    return impl_ && impl_->vision;
 }
 
 bool NcEngine::encode_image_file(const std::string& path, std::vector<uint16_t>& out_bf16,
                                  int& out_tokens, std::string& err) const {
     if (!has_mmproj()) { err = "mmproj not loaded (pass --mmproj PATH)"; return false; }
-    return impl_->mmproj.encode_image_file(path, out_bf16, out_tokens, err);
+    std::ifstream f(path, std::ios::binary);
+    if (!f) { err = "cannot read image file: " + path; return false; }
+    const std::string bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    NcVisionImage img;
+    NcVisionGrid grid;
+    if (!nc_vision_prepare(impl_->vision->hparams(), reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), img, err) ||
+        !impl_->vision->encode(img, out_bf16, grid, err))
+        return false;
+    out_tokens = grid.n_rows_out();
+    return true;
 }
 
-bool NcEngine::encode_image_url(const std::string& url, std::vector<uint16_t>& out_bf16,
-                                int& out_tokens, std::string& err) const {
-    if (!has_mmproj()) { err = "mmproj not loaded (pass --mmproj PATH)"; return false; }
-    return impl_->mmproj.encode_image_url(url, out_bf16, out_tokens, err);
+bool NcEngine::prepare_image_url(const std::string& url, NcVisionImage& img, NcVisionGrid& grid, std::string& err) const {
+    if (!has_mmproj()) { err = "this server has no picture encoder (start it with --mmproj)"; return false; }
+    const size_t comma = url.find("base64,");
+    if (url.rfind("data:image/", 0) != 0 || comma == std::string::npos) {
+        err = "image_url must be a data:image/...;base64,... URI";
+        return false;
+    }
+    const std::string bytes = TekkenTokenizer::base64_decode(url.substr(comma + 7));
+    if (!nc_vision_prepare(impl_->vision->hparams(), reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), img, err))
+        return false;
+    grid = nc_vision_grid(impl_->vision->hparams(), img);
+    return true;
+}
+
+bool NcEngine::encode_prepared_image(const NcVisionImage& img, std::vector<uint16_t>& out_bf16, std::string& err) {
+    if (!has_mmproj()) { err = "this server has no picture encoder (start it with --mmproj)"; return false; }
+    NcVisionGrid grid;
+    return impl_->vision->encode(img, out_bf16, grid, err);
 }
 
 }  // namespace strata::nemochonk

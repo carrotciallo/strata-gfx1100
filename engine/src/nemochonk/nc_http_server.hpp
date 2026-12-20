@@ -634,6 +634,23 @@ static inline std::string extract_message_text(const JVal& content_val, std::vec
     return {};
 }
 
+// Picture keys: token ids above the vocabulary that stand where a picture's [IMG] / [IMG_BREAK] tokens would be. The
+// key comes from the picture's bytes, so the prefix cache matches a picture only against the same picture; the engine
+// reads one picture row for each key token (NcEngine::set_pending_embeddings).
+static constexpr int kNcPictureKeyBase = 0x40000000;
+
+static inline int nc_picture_key(const std::string& url) {
+    uint32_t h = 2166136261u;  // FNV-1a
+    for (unsigned char c : url) { h ^= c; h *= 16777619u; }
+    return (int)((uint32_t)kNcPictureKeyBase | (h & 0x3FFFFFFFu));
+}
+
+struct NcPromptPicture {
+    NcVisionImage img;
+    int key = 0;
+    int n_rows = 0;  // [IMG] + [IMG_BREAK] tokens = encoder rows
+};
+
 } // namespace http_detail
 
 inline int run_openai_http_server(NcEngine& eng,
@@ -818,13 +835,29 @@ inline int run_openai_http_server(NcEngine& eng,
         }
 
         std::vector<TekkenTokenizer::ChatMessage> msgs;
-        std::vector<std::string> image_urls;
+        std::vector<NcPromptPicture> pictures;
+        std::string picture_err;
         msgs.reserve(jmsgs->arr.size());
         for (const auto& jm : jmsgs->arr) {
             if (jm.type != JVal::Obj) continue;
             TekkenTokenizer::ChatMessage m;
             if (const auto* r = jm.get("role")) m.role = r->as_str("user");
-            if (const auto* c = jm.get("content")) m.content = extract_message_text(*c, &image_urls);
+            if (const auto* c = jm.get("content")) {
+                std::vector<std::string> urls;
+                m.content = extract_message_text(*c, &urls);
+                const bool user_turn = m.role != "assistant" && m.role != "tool" && m.role != "system" && m.role != "developer";
+                for (const auto& u : urls) {
+                    if (!picture_err.empty()) break;
+                    if (!user_turn) { picture_err = "pictures are only read in user messages"; break; }
+                    NcPromptPicture pic;
+                    NcVisionGrid grid;
+                    if (!eng.prepare_image_url(u, pic.img, grid, picture_err)) break;
+                    pic.key = nc_picture_key(u);
+                    pic.n_rows = grid.n_rows_out();
+                    m.images.emplace_back(grid.cols, grid.rows);
+                    pictures.push_back(std::move(pic));
+                }
+            }
             if (const auto* rc = jm.get("reasoning_content")) m.reasoning_content = rc->as_str();
             if (const auto* tcs = jm.get("tool_calls"); tcs && tcs->type == JVal::Arr) {
                 for (const auto& jtc : tcs->arr) {
@@ -841,6 +874,12 @@ inline int run_openai_http_server(NcEngine& eng,
                 }
             }
             msgs.push_back(std::move(m));
+        }
+
+        if (!picture_err.empty()) {
+            send_json_response(cli, 400, "Bad Request", "{\"error\":{\"message\":\"" + json_escape(picture_err) + "\",\"type\":\"invalid_request_error\"}}", cors_hdrs);
+            nc_close_sock(cli);
+            continue;
         }
 
         std::string tools_json;
@@ -884,6 +923,15 @@ inline int run_openai_http_server(NcEngine& eng,
         }
 
         std::vector<int> prompt_ids = tok.encode_chat_v15_messages(msgs, reasoning_effort, tools_json);
+        {
+            size_t pi = 0;
+            int pic_rows = 0;
+            for (size_t t = 0; t < prompt_ids.size() && pi < pictures.size(); ++t) {
+                if (prompt_ids[t] != TekkenTokenizer::ID_IMG && prompt_ids[t] != TekkenTokenizer::ID_IMG_BREAK) continue;
+                prompt_ids[t] = pictures[pi].key;
+                if (++pic_rows == pictures[pi].n_rows) { ++pi; pic_rows = 0; }
+            }
+        }
         if ((int)prompt_ids.size() >= opts.max_ctx) {
             send_json_response(cli, 400, "Bad Request", "{\"error\":{\"message\":\"Prompt exceeds configured max_ctx\",\"type\":\"invalid_request_error\"}}", cors_hdrs);
             nc_close_sock(cli);
@@ -903,6 +951,31 @@ inline int run_openai_http_server(NcEngine& eng,
             send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
             nc_close_sock(cli);
             continue;
+        }
+        {
+            // Encode only the pictures whose rows the cached prefix does not hold.
+            int skip_rows = 0;
+            for (int t = 0; t < cache_n; ++t) skip_rows += prompt_ids[(size_t)t] >= kNcPictureKeyBase;
+            std::vector<uint16_t> rows;
+            int start = 0;
+            for (const auto& pic : pictures) {
+                if (!err.empty()) break;
+                if (start + pic.n_rows > skip_rows) {
+                    std::vector<uint16_t> pic_rows;
+                    if (eng.encode_prepared_image(pic.img, pic_rows, err)) {
+                        const size_t row_elems = pic_rows.size() / (size_t)pic.n_rows;
+                        rows.insert(rows.end(), pic_rows.begin() + (size_t)std::max(0, skip_rows - start) * row_elems,
+                                    pic_rows.end());
+                    }
+                }
+                start += pic.n_rows;
+            }
+            if (!err.empty()) {
+                send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
+                nc_close_sock(cli);
+                continue;
+            }
+            eng.set_pending_embeddings(std::move(rows));
         }
         const int delta_n = (int)prompt_ids.size() - cache_n;
         eng.reset_stats();
@@ -931,34 +1004,8 @@ inline int run_openai_http_server(NcEngine& eng,
                 continue;
             }
         } else {
-            if (!image_urls.empty() && eng.has_mmproj() && cache_n == 0) {
-                int inst_split = 1;
-                for (int i = (int)prompt_ids.size() - 1; i >= 0; --i) {
-                    if (prompt_ids[(size_t)i] == TekkenTokenizer::ID_INST) { inst_split = i + 1; break; }
-                }
-                bool img_ok = eng.forward_tokens(prompt_ids.data(), inst_split, false, nullptr, nullptr, err);
-                for (const auto& u : image_urls) {
-                    if (!img_ok) break;
-                    std::vector<uint16_t> img_bf16;
-                    int img_toks = 0;
-                    img_ok = eng.encode_image_url(u, img_bf16, img_toks, err) &&
-                             eng.forward_embeddings_bf16(img_bf16.data(), img_toks, false, nullptr, nullptr, err);
-                    if (img_ok) {
-                        const int img_end_id = 13; // [IMG_END]
-                        img_ok = eng.forward_tokens(&img_end_id, 1, false, nullptr, nullptr, err);
-                    }
-                }
-                if (img_ok) {
-                    img_ok = eng.forward_and_sample(prompt_ids.data() + inst_split, (int)prompt_ids.size() - inst_split,
-                                                    temp, top_p, min_p, top_k, rng(), &next_id, err);
-                }
-                if (!img_ok) {
-                    send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
-                    nc_close_sock(cli);
-                    continue;
-                }
-            } else if (!eng.forward_and_sample(prompt_ids.data() + cache_n, delta_n,
-                                               temp, top_p, min_p, top_k, rng(), &next_id, err)) {
+            if (!eng.forward_and_sample(prompt_ids.data() + cache_n, delta_n,
+                                        temp, top_p, min_p, top_k, rng(), &next_id, err)) {
                 send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
                 nc_close_sock(cli);
                 continue;

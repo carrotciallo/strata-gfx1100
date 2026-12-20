@@ -7,6 +7,7 @@
 #include "nc_kernels.cuh"
 #include "nc_safetensors.hpp"
 #include "nc_sampling.hpp"
+#include "nc_vision.hpp"
 
 #include <cublas_v2.h>
 #include <cuda_bf16.h>
@@ -316,8 +317,13 @@ public:
     bool has_mmproj() const;
     bool encode_image_file(const std::string& path, std::vector<uint16_t>& out_bf16,
                            int& out_tokens, std::string& err) const;
-    bool encode_image_url(const std::string& url, std::vector<uint16_t>& out_bf16,
-                          int& out_tokens, std::string& err) const;
+    // A data:image/...;base64 URL -> the picture ready for the encoder and its merged-patch grid (CPU only).
+    bool prepare_image_url(const std::string& url, NcVisionImage& img, NcVisionGrid& grid, std::string& err) const;
+    // Encode a prepared picture: appends grid.n_rows_out() BF16 rows, one per [IMG] / [IMG_BREAK] position.
+    bool encode_prepared_image(const NcVisionImage& img, std::vector<uint16_t>& out_bf16, std::string& err);
+    // Picture rows for the next prompt: the prefill takes one, in order, for each token id >= vocab size (a picture
+    // key that stands where [IMG] / [IMG_BREAK] would be). Cleared by reset_state.
+    void set_pending_embeddings(std::vector<uint16_t> rows_bf16);
 
     // Optional MTP draft + target verification step (when load_mtp=true).
     // Given the last accepted token id and the trunk's final normalized hidden state (saved internally),

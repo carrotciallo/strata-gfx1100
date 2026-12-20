@@ -4,7 +4,7 @@
 #include "nc_engine.hpp"
 #include "nc_elastic.hpp"
 #include "nc_kernels.cuh"
-#include "nc_mmproj.hpp"
+#include "nc_vision.hpp"
 #include "nc_tekken.hpp"
 #include "nc_http_server.hpp"
 
@@ -1832,34 +1832,53 @@ static bool test_mxfp4_tc_grouped_parity() {
     return cos_sim > 0.999;
 }
 
-static bool test_mmproj_gguf() {
-    NcMmprojEncoder enc;
-    std::vector<uint16_t> out;
-    int toks = 0;
-    std::string err;
-    if (enc.encode_rgb(nullptr, 0, 0, out, toks, err)) {
-        std::printf("[FAIL] mmproj encode_rgb should fail when unloaded\n");
-        return false;
-    }
+static bool test_vision_layout() {
+    // Pixtral token layout matches the encoder's row count, and merged user turns keep their pictures in order.
+    std::vector<int> ids;
+    TekkenTokenizer::append_image_tokens(ids, 2, 2);
+    const std::vector<int> want = {TekkenTokenizer::ID_IMG, TekkenTokenizer::ID_IMG, TekkenTokenizer::ID_IMG_BREAK,
+                                   TekkenTokenizer::ID_IMG, TekkenTokenizer::ID_IMG, TekkenTokenizer::ID_IMG_END};
+    const int row_tokens = (int)std::count_if(ids.begin(), ids.end(), [](int t) {
+        return t == TekkenTokenizer::ID_IMG || t == TekkenTokenizer::ID_IMG_BREAK; });
+    NcVisionGrid grid;
+    grid.cols = 2;
+    grid.rows = 2;
+    TekkenTokenizer::ChatMessage a, b;
+    a.role = b.role = "user";
+    a.images = {{2, 1}};
+    b.images = {{1, 3}};
+    const auto norm = TekkenTokenizer::normalize_v15_messages({a, b});
+    bool pass = ids == want && row_tokens == grid.n_rows_out() && norm.size() == 1 && norm[0].images.size() == 2 &&
+                norm[0].images[1] == std::make_pair(1, 3);
+    std::printf("[%s] Pixtral picture token layout and merged user pictures\n", pass ? "PASS/CHECK" : "FAIL");
+    if (!pass) return false;
+
     const char* mp = std::getenv("STRATA_TEST_MMPROJ");
-    FILE* fp = (mp && mp[0]) ? std::fopen(mp, "rb") : nullptr;
-    if (!fp) {
-        std::printf("[PASS/CHECK] mmproj GGUF guard OK (STRATA_TEST_MMPROJ unset, skipped live encode)\n");
+    if (!mp || !mp[0]) {
+        std::printf("[PASS/CHECK] vision encode skipped (STRATA_TEST_MMPROJ unset)\n");
         return true;
     }
-    std::fclose(fp);
+    NcVisionEncoder enc;
+    std::string err;
     if (!enc.load(mp, 0, err)) {
-        std::printf("[FAIL] mmproj load failed: %s\n", err.c_str());
+        std::printf("[FAIL] vision load failed: %s\n", err.c_str());
         return false;
     }
-    std::vector<uint8_t> rgb(56 * 56 * 3, 128);
-    if (!enc.encode_rgb(rgb.data(), 56, 56, out, toks, err)) {
-        std::printf("[FAIL] mmproj encode_rgb(56x56) failed: %s\n", err.c_str());
+    const int unit = enc.hparams().patch * enc.hparams().merge;
+    NcVisionImage img;
+    img.w = img.h = 2 * unit;
+    img.chw.assign((size_t)3 * img.w * img.h, 0.25f);
+    std::vector<uint16_t> out;
+    NcVisionGrid g;
+    if (!enc.encode(img, out, g, err)) {
+        std::printf("[FAIL] vision encode failed: %s\n", err.c_str());
         return false;
     }
-    bool pass = (toks == 5 && (int)out.size() == 5 * 3072);
-    std::printf("[%s] mmproj GGUF Pixtral (56x56 -> %d vision tokens, dim=%d)\n",
-                pass ? "PASS/CHECK" : "FAIL", toks, enc.config().projection_dim);
+    bool finite = true;
+    for (uint16_t v : out) finite &= ((v & 0x7f80u) != 0x7f80u);
+    pass = g.cols == 2 && g.rows == 2 && out.size() == (size_t)g.n_rows_out() * enc.hparams().out_dim && finite;
+    std::printf("[%s] vision encode (%dx%d -> %d rows of %d, finite=%d)\n", pass ? "PASS/CHECK" : "FAIL",
+                img.w, img.h, g.n_rows_out(), enc.hparams().out_dim, (int)finite);
     return pass;
 }
 
@@ -2984,7 +3003,7 @@ int main() {
     ok &= test_gpu_sampling();
     ok &= test_gumbel_top_draw_clamp();
     ok &= test_mxfp4_tc_grouped_parity();
-    ok &= test_mmproj_gguf();
+    ok &= test_vision_layout();
     ok &= test_dsa_indexer_tc_parity();
     ok &= test_dense_bf16_prefill_cache();
     ok &= test_dsa_kv_quant_parity();

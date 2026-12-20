@@ -16,6 +16,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <utility>
 
 namespace strata::nemochonk {
 
@@ -552,7 +553,16 @@ struct TekkenTokenizer {
         std::string content;
         std::string reasoning_content;
         std::vector<ToolCall> tool_calls;
+        std::vector<std::pair<int, int>> images;  // user pictures, placed before the text: merged-patch cols, rows
     };
+
+    // Pixtral layout: per row of merged patches, cols x [IMG] then [IMG_BREAK]; the last row ends with [IMG_END].
+    static void append_image_tokens(std::vector<int>& ids, int cols, int rows) {
+        for (int r = 0; r < rows; ++r) {
+            ids.insert(ids.end(), (size_t)cols, ID_IMG);
+            ids.push_back(r + 1 < rows ? ID_IMG_BREAK : ID_IMG_END);
+        }
+    }
 
     static std::vector<ChatMessage> normalize_v15_messages(const std::vector<ChatMessage>& messages) {
         std::vector<ChatMessage> norm;
@@ -568,6 +578,7 @@ struct TekkenTokenizer {
                     if (!prev.content.empty()) prev.content += "\n\n";
                     prev.content += m.content;
                 }
+                prev.images.insert(prev.images.end(), m.images.begin(), m.images.end());
                 if (eff_role == "assistant") {
                     if (!m.reasoning_content.empty()) {
                         if (!prev.reasoning_content.empty()) prev.reasoning_content += "\n\n";
@@ -645,6 +656,7 @@ struct TekkenTokenizer {
                 ids.push_back(ID_TOOL_RESULTS_END);
             } else {
                 ids.push_back(ID_INST);
+                for (const auto& [cols, rows] : m.images) append_image_tokens(ids, cols, rows);
                 auto uids = encode_plain(m.content);
                 ids.insert(ids.end(), uids.begin(), uids.end());
                 ids.push_back(ID_INST_END);
