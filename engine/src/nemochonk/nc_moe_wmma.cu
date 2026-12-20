@@ -1,9 +1,9 @@
 // engine/src/nemochonk/nc_moe_wmma.cu - RDNA3 (gfx11) INT8 WMMA routed-expert up-projection for prefill.
 //
-// The grouped GPU expert path (nc_kquant_experts_gpu_grouped) multiplies each expert's Q3_K w1 rows with up to 8 tokens
-// by dp4a. Here one wave multiplies 16 rows with 16 tokens per v_wmma_i32_16x16x16_iu8, so a group of up to 32 tokens
+// The grouped GPU expert path (nc_kquant_experts_gpu_grouped) multiplies each expert's Q3_K w1 and Q4_K w2 rows with up to
+// 8 tokens by dp4a. Here one wave multiplies 16 rows with 16 tokens per v_wmma_i32_16x16x16_iu8, so a group of up to 32 tokens
 // reads its weights once. Q3_K decoding and the gfx11 fragment layout follow the main engine's
-// engine/src/kernels/cuda/moe_wmma_kq_exact_hip.cuh. Activations are the engine's Q8_1 image (int8[K], f32 d[K/32]).
+// engine/src/kernels/cuda/moe_wmma_kq_exact_hip.cuh. Activations are the engine's Q8_1 image (int8[K], f32 d[K/32], f32 sum[K/32]).
 // Only the summation order differs from the dp4a kernel.
 #include "nc_kernels.cuh"
 
@@ -157,6 +157,129 @@ k_moe_w1_q3k_wmma(const uint8_t* __restrict__ latent_img, const GpuExpertGroup* 
 #endif
 }
 
+constexpr int kQ4Bytes = 144;              // block_q4_K: d, dmin (fp16), scales[12], qs[128]
+constexpr int kW2Tile = 512;               // K elements of the activation tile held in LDS
+
+// Byte j (0..11) of a Q4_K scales[] held as three words
+__device__ __forceinline__ int q4_sbyte(const uint32_t (&h)[4], int j) {
+    return (int)((h[1 + (j >> 2)] >> (8 * (j & 3))) & 0xFFu);
+}
+
+__global__ void __launch_bounds__(256)
+k_moe_w2_q4k_wmma(const uint8_t* __restrict__ inter_img, const GpuExpertGroup* __restrict__ groups,
+                  const int32_t* __restrict__ tok_ids, const float* __restrict__ tok_w, float* __restrict__ latent_accum,
+                  int L, int I, size_t col_bytes, size_t dsz) {
+#if NC_WMMA_GFX11
+    constexpr int xs = kW2Tile + 16, nbt = kW2Tile / 32;
+    __shared__ __align__(16) int8_t s_xq[kTokPass][xs];
+    __shared__ float s_xd[kTokPass][nbt];
+    __shared__ float s_xs[kTokPass][nbt];
+
+    const GpuExpertGroup grp = groups[blockIdx.y];
+    const int wave = threadIdx.x >> 5, lane = threadIdx.x & 31, l16 = lane & 15, hi = lane >> 4;
+    const int row0 = blockIdx.x * kRowsPerBlock + wave * 16;
+    const bool r_ok = row0 + l16 < L;
+    const int nsb = I / 256;
+    const uint8_t* wrow = grp.w2_packed + (size_t)(r_ok ? row0 + l16 : 0) * nsb * kQ4Bytes;
+
+    for (int off = 0; off < grp.count; off += kTokPass) {
+        const int nc = min(kTokPass, grp.count - off);
+        const uint8_t* xb = inter_img + (size_t)(grp.tok_offset + off) * col_bytes;
+        float acc[2][8] = {};
+        for (int k0 = 0; k0 < I; k0 += kW2Tile) {
+            __syncthreads();
+            for (int idx = threadIdx.x; idx < kTokPass * (kW2Tile / 16); idx += blockDim.x) {
+                const int j = idx / (kW2Tile / 16), u = idx % (kW2Tile / 16);
+                uint4 v = make_uint4(0, 0, 0, 0);
+                if (j < nc) v = reinterpret_cast<const uint4*>(xb + (size_t)j * col_bytes + k0)[u];
+                *reinterpret_cast<uint4*>(&s_xq[j][u * 16]) = v;
+            }
+            for (int idx = threadIdx.x; idx < kTokPass * nbt; idx += blockDim.x) {
+                const int j = idx / nbt, f = idx % nbt;
+                float d = 0.0f, sm = 0.0f;
+                if (j < nc) {
+                    const uint8_t* xc = xb + (size_t)j * col_bytes + I;
+                    d = reinterpret_cast<const float*>(xc)[k0 / 32 + f];
+                    sm = reinterpret_cast<const float*>(xc + dsz)[k0 / 32 + f];
+                }
+                s_xd[j][f] = d;
+                s_xs[j][f] = sm;
+            }
+            __syncthreads();
+
+            for (int c = 0; c < kW2Tile / 256; ++c) {
+                const uint8_t* blk = wrow + (size_t)(k0 / 256 + c) * kQ4Bytes;
+                uint32_t hdr[4] = {0u, 0u, 0u, 0u};
+                if (r_ok) __builtin_memcpy(hdr, blk, 16);
+                uint32_t h[8][4];
+                float dd[8], dmin[8];
+#pragma unroll
+                for (int k = 0; k < 8; ++k) {
+#pragma unroll
+                    for (int i = 0; i < 4; ++i) h[k][i] = __shfl_sync(0xFFFFFFFFu, hdr[i], 2 * k + hi);
+                    const float2 f = __half22float2(*reinterpret_cast<const __half2*>(&h[k][0]));
+                    dd[k] = f.x;
+                    dmin[k] = f.y;
+                }
+#pragma unroll
+                for (int b = 0; b < 8; ++b) {
+                    int w[8] = {};
+                    if (r_ok) {
+                        const uint8_t* q = blk + 16 + 32 * (b >> 1);
+#pragma unroll
+                        for (int k = 0; k < 8; ++k) w[k] = (int)((ld32(q + 4 * k) >> (4 * (b & 1))) & 0x0F0F0F0Fu);
+                    }
+                    float dsc[8], dmm[8];
+#pragma unroll
+                    for (int k = 0; k < 8; ++k) {
+                        int sc, m;
+                        if (b < 4) {
+                            sc = q4_sbyte(h[k], b) & 63;
+                            m = q4_sbyte(h[k], b + 4) & 63;
+                        } else {
+                            sc = (q4_sbyte(h[k], b + 4) & 0xF) | ((q4_sbyte(h[k], b - 4) >> 6) << 4);
+                            m = (q4_sbyte(h[k], b + 4) >> 4) | ((q4_sbyte(h[k], b) >> 6) << 4);
+                        }
+                        dsc[k] = dd[k] * (float)sc;
+                        dmm[k] = dmin[k] * (float)m;
+                    }
+                    const nc_i32x4 wa = {w[0], w[1], w[2], w[3]};
+                    const nc_i32x4 wb = {w[4], w[5], w[6], w[7]};
+#pragma unroll
+                    for (int t = 0; t < 2; ++t) {
+                        const int j = t * 16 + l16;
+                        const int8_t* xr = &s_xq[j][c * 256 + b * 32];
+                        const int4 x01 = *reinterpret_cast<const int4*>(xr);
+                        const int4 x23 = *reinterpret_cast<const int4*>(xr + 16);
+                        const nc_i32x4 xa = {x01.x, x01.y, x01.z, x01.w};
+                        const nc_i32x4 xb4 = {x23.x, x23.y, x23.z, x23.w};
+                        nc_i32x8 dot = {0, 0, 0, 0, 0, 0, 0, 0};
+                        dot = __builtin_amdgcn_wmma_i32_16x16x16_iu8_w32(true, wa, true, xa, dot, false);
+                        dot = __builtin_amdgcn_wmma_i32_16x16x16_iu8_w32(true, wb, true, xb4, dot, false);
+                        const float dx = s_xd[j][c * 8 + b], sx = s_xs[j][c * 8 + b];
+#pragma unroll
+                        for (int k = 0; k < 8; ++k) acc[t][k] += dsc[k] * dx * (float)dot[k] - dmm[k] * sx;
+                    }
+                }
+            }
+        }
+#pragma unroll
+        for (int t = 0; t < 2; ++t) {
+            const int tok = t * 16 + l16;
+            if (tok >= nc) continue;
+            const int task = grp.tok_offset + off + tok;
+            const float wt = tok_w[task];
+            float* dst = latent_accum + (size_t)tok_ids[task] * L;
+#pragma unroll
+            for (int k = 0; k < 8; ++k) {
+                const int row = row0 + 2 * k + hi;
+                if (row < L) atomicAdd(dst + row, wt * acc[t][k]);
+            }
+        }
+    }
+#endif
+}
+
 }  // namespace
 
 bool nc_moe_wmma_on() {
@@ -174,10 +297,18 @@ void nc_moe_w1_q3k_wmma(const uint8_t* latent_img, const GpuExpertGroup* d_group
     k_moe_w1_q3k_wmma<<<grid, 256, smem, stream>>>(latent_img, d_groups, tok_ids, inter_out, L, I, col_bytes, clamp_scale);
 }
 
+void nc_moe_w2_q4k_wmma(const uint8_t* inter_img, const GpuExpertGroup* d_groups, const int32_t* tok_ids, const float* tok_w,
+                        int n_groups, float* latent_accum, int L, int I, size_t col_bytes, size_t dsz, cudaStream_t stream) {
+    dim3 grid((unsigned)((L + kRowsPerBlock - 1) / kRowsPerBlock), (unsigned)n_groups);
+    k_moe_w2_q4k_wmma<<<grid, 256, 0, stream>>>(inter_img, d_groups, tok_ids, tok_w, latent_accum, L, I, col_bytes, dsz);
+}
+
 #else
 
 bool nc_moe_wmma_on() { return false; }
 void nc_moe_w1_q3k_wmma(const uint8_t*, const GpuExpertGroup*, const int32_t*, int, __nv_bfloat16*, int, int, size_t, float,
+                        cudaStream_t) {}
+void nc_moe_w2_q4k_wmma(const uint8_t*, const GpuExpertGroup*, const int32_t*, const float*, int, float*, int, int, size_t, size_t,
                         cudaStream_t) {}
 
 #endif

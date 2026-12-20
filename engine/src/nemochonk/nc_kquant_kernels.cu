@@ -1826,7 +1826,10 @@ void nc_kquant_experts_gpu_grouped(
     }
 
     dim3 g2((latent_dim + 7) / 8, n_groups);
-    switch (w2_qt) {
+    if (w2_qt == NcQuantType::Q4_K && n_tokens >= 32 && nc_moe_wmma_on() && (inter_dim % 512) == 0) {
+        nc_moe_w2_q4k_wmma(inter_act_scratch, d_groups, d_group_tok_ids, d_group_weights, n_groups, latent_accum, latent_dim,
+                           inter_dim, i_cs, i_dsz, stream);
+    } else switch (w2_qt) {
         case NcQuantType::Q4_K: k_kquant_moe_w2_grouped<NcQuantType::Q4_K><<<g2, 256, 0, stream>>>(inter_act_scratch, d_groups, n_groups, d_group_tok_ids, d_group_weights, latent_accum, latent_dim, inter_dim, i_cs, i_dsz); break;
         case NcQuantType::Q6_K: k_kquant_moe_w2_grouped<NcQuantType::Q6_K><<<g2, 256, 0, stream>>>(inter_act_scratch, d_groups, n_groups, d_group_tok_ids, d_group_weights, latent_accum, latent_dim, inter_dim, i_cs, i_dsz); break;
         case NcQuantType::Q5_K: k_kquant_moe_w2_grouped<NcQuantType::Q5_K><<<g2, 256, 0, stream>>>(inter_act_scratch, d_groups, n_groups, d_group_tok_ids, d_group_weights, latent_accum, latent_dim, inter_dim, i_cs, i_dsz); break;

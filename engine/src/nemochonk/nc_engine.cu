@@ -2572,9 +2572,10 @@ struct NcEngine::Impl {
             const bool mxfp4_tc_shape = (!m.slices.empty() && m.slices[0].fmt == ExpertFmt::MXFP4 &&
                                          (cfg.expert_latent_dim & 31) == 0 && (cfg.expert_hidden_dim & 31) == 0);
             const size_t base_gpu_g = (cfg.expert_latent_dim > 1024) ? 4 : 8;
-            // the RDNA3 WMMA w1 (nc_moe_wmma.cu) takes groups of up to 32 tokens
-            const bool wmma_w1 = T >= 32 && m.is_kquant && m.w1_qtype == NcQuantType::Q3_K && nc_moe_wmma_on();
-            const size_t max_gpu_g  = (T >= 32 && nc_tc_ok(g.sm_version) && mxfp4_tc_shape) ? 64 : wmma_w1 ? 32 : base_gpu_g;
+            // the RDNA3 WMMA expert kernels (nc_moe_wmma.cu) take groups of up to 32 tokens
+            const bool wmma_moe = T >= 32 && m.is_kquant && nc_moe_wmma_on() &&
+                                  (m.w1_qtype == NcQuantType::Q3_K || m.w2_qtype == NcQuantType::Q4_K);
+            const size_t max_gpu_g  = (T >= 32 && nc_tc_ok(g.sm_version) && mxfp4_tc_shape) ? 64 : wmma_moe ? 32 : base_gpu_g;
             const size_t max_peer_g = (T >= 32 && peer.active() && nc_tc_ok(peer.sm_version) && mxfp4_tc_shape) ? 64 : base_gpu_g;
 
             GpuGroupPacket* hgp = nullptr;
