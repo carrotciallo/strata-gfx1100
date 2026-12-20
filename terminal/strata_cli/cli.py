@@ -60,11 +60,15 @@ class _StrataParser(argparse.ArgumentParser):
 
 
 def parser() -> argparse.ArgumentParser:
-    ap = _StrataParser(prog="strata", description="Strata serving and terminal clients")
-    ap.add_argument("--version", action=_VersionAction, nargs=0,
-                    help="print the version and the interpreter this terminal runs on")
-    sp = ap.add_subparsers(dest="command", required=True)
-    serve = sp.add_parser("serve", help="start the existing Strata inference server in the foreground")
+    from strata_cli import gfx1100
+    ap = _StrataParser(prog="strata", description="Strata gfx1100 · local HIP inference")
+    ap.add_argument("-v", "--version", action=_VersionAction, nargs=0, help="show version")
+    sp = ap.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    gfx1100.add_commands(sp)
+    monitor_commands.add_monitor(sp)
+    dev = sp.add_parser("dev", help="diagnostics and foreground serving")
+    tools = dev.add_subparsers(dest="dev_command", required=True)
+    serve = tools.add_parser("serve", help="run a server in the foreground")
     serve.add_argument("--profile", "--config", dest="config", required=True, metavar="CONFIG.json")
     serve.add_argument("--engine", choices=("strata", "mock"), default="strata",
                        help="strata: the engine in the run config (default); mock: a scripted engine for client tests, "
@@ -87,140 +91,15 @@ def parser() -> argparse.ArgumentParser:
     serve.add_argument("--json", action="store_true", help="alias for --plan --output json")
     serve.add_argument("--quiet", action="store_true", help="suppress human informational output")
 
-    profile = sp.add_parser("profile", help="edit saved serving overrides outside setup's run config")
-    profile_sp = profile.add_subparsers(dest="profile_command", required=True)
-    profile_create = profile_sp.add_parser("create", help="save a named profile from an installed run config")
-    profile_create.add_argument("name")
-    profile_create.add_argument("--from-config", required=True, metavar="CONFIG.json")
-    profile_create.add_argument("--output", choices=("human", "json"), default="human")
-    profile_list = profile_sp.add_parser("list", help="list saved profiles")
-    profile_list.add_argument("--output", choices=("human", "json"), default="human")
-    profile_show = profile_sp.add_parser("show", help="show a profile and optional effective settings")
-    profile_show.add_argument("name")
-    profile_show.add_argument("--effective", action="store_true")
-    profile_show.add_argument("--output", choices=("human", "json"), default="human")
-    profile_validate = profile_sp.add_parser("validate", help="check the profile and referenced run config")
-    profile_validate.add_argument("name")
-    profile_validate.add_argument("--output", choices=("human", "json"), default="human")
-    profile_set = profile_sp.add_parser("set", help="set typed serving overrides, e.g. parallel=8")
-    profile_set.add_argument("name")
-    profile_set.add_argument("assignments", nargs="+")
-    profile_set.add_argument("--plan", action="store_true", help="show changes without saving")
-    profile_set.add_argument("--output", choices=("human", "json"), default="human")
-    profile_source = profile_sp.add_parser("use-config", help="point a saved profile at another run config file")
-    profile_source.add_argument("name")
-    profile_source.add_argument("--from-config", required=True, metavar="CONFIG.json")
-    profile_source.add_argument("--plan", action="store_true", help="show the source change without saving")
-    profile_source.add_argument("--if-revision", metavar="REVISION",
-                                help="fail if the saved profile changed since preview")
-    profile_source.add_argument("--output", choices=("human", "json"), default="human")
-    profile_edit = profile_sp.add_parser("edit", help="edit a temporary JSON copy in VISUAL or EDITOR")
-    profile_edit.add_argument("name")
-    profile_edit.add_argument("--output", choices=("human", "json"), default="human")
-    profile_history = profile_sp.add_parser("history", help="list saved profile revisions")
-    profile_history.add_argument("name")
-    profile_history.add_argument("--output", choices=("human", "json"), default="human")
-    profile_rollback = profile_sp.add_parser("rollback", help="restore a saved profile revision")
-    profile_rollback.add_argument("name")
-    profile_rollback.add_argument("--to", required=True, metavar="REVISION")
-    profile_rollback.add_argument("--output", choices=("human", "json"), default="human")
-
-    repair = sp.add_parser("repair-access", help="give you back Strata files that a run as administrator locked (Windows)")
-    repair.add_argument("--output", choices=("human", "json"), default="human")
-    doctor = sp.add_parser("doctor", help="read-only check of installed engine components")
+    doctor = tools.add_parser("doctor", help="read-only check of installed engine components")
     doctor.add_argument("--profile", help="saved profile name or run config JSON path")
     doctor.add_argument("--components", action="store_true", help="include component inventory (default)")
     doctor.add_argument("--live", action="store_true", help="query host GPUs and compare selected device indices")
     doctor.add_argument("--output", choices=("human", "json"), default="human")
-    components = sp.add_parser("components", help="read-only installed component inventory")
-    components_sp = components.add_subparsers(dest="components_command", required=True)
-    components_verify = components_sp.add_parser("verify", help="check required files for an installed profile")
-    components_verify.add_argument("--profile", required=True)
-    components_verify.add_argument("--live", action="store_true", help="query host GPUs and compare selected device indices")
-    components_verify.add_argument("--output", choices=("human", "json"), default="human")
-    components_plan = components_sp.add_parser(
-        "plan", help="read a component-package manifest and say whether it may be used here")
-    components_plan.add_argument("manifest", help="path to the component manifest (JSON)")
-    components_plan.add_argument("--backend", default=None,
-                                 help="the backend family to check the component against")
-    components_plan.add_argument("--target", default=None,
-                                 help="override the platform key, for checking another machine's "
-                                      "manifest on this one")
-    components_plan.add_argument("--output", choices=("human", "json"), default="human")
-    components_backend = components_sp.add_parser(
-        "backends", help="the OS and backend combinations that are committed to, and what is not")
-    components_backend.add_argument("--output", choices=("human", "json"), default="human")
-    components_engine = components_sp.add_parser(
-        "engine", help="which engine package in the local component folder this PC would start (never downloads)")
-    components_engine.add_argument("--backend", default=None, help="ask for one backend family instead of detecting it")
-    components_engine.add_argument("--components-dir", default=None,
-                                   help="the component folder (default: STRATA_COMPONENTS_DIR or the per-user folder)")
-    components_engine.add_argument("--full", action="store_true", help="hash every file, not only the entrypoint")
-    components_engine.add_argument("--output", choices=("human", "json"), default="human")
-    from strata_cli import update_cmd
-    update_parsers = update_cmd.add_parsers(sp, components_sp)
     from strata_cli import scan_cmd
-    scan_cmd.add_parsers(sp)
-    from strata_cli import downloads_cmd
-    downloads_cmd.add_parsers(sp)
-    models = sp.add_parser("models", help="inspect setup-written local model run configs")
-    models_sp = models.add_subparsers(dest="models_command", required=True)
-    models_list = models_sp.add_parser("list", help="list local installed-model config candidates")
-    models_scope = models_list.add_mutually_exclusive_group()
-    models_scope.add_argument("--installed", action="store_true", help="limit discovery to local setup run configs")
-    models_scope.add_argument("--served", action="store_true", help="inspect the currently served model")
-    models_list.add_argument("--install-dir", help="absolute path to a Strata installation")
-    models_list.add_argument("--url", help="Strata server root; remote connections require HTTPS")
-    models_list.add_argument("--connection", help="saved read-only connection")
-    models_list.add_argument("--credential-env", help="environment variable containing the server credential")
-    models_list.add_argument("--timeout", type=float, help="bounded request timeout in seconds")
-    models_list.add_argument("--output", choices=("human", "json"), default="human")
-    models_inspect = models_sp.add_parser("inspect", help="inspect a local model run config and its components")
-    models_inspect.add_argument("model_id")
-    models_inspect.add_argument("--install-dir", help="absolute path to a Strata installation")
-    models_inspect.add_argument("--output", choices=("human", "json"), default="human")
-    models_explain = models_sp.add_parser("explain", help="show where strata launch looks for a model's files and what it finds (changes nothing)")
-    models_explain.add_argument("name", metavar="NAME", help="a model size (IQ3_S, iq3_s) or family/size (qwen/IQ3_S)")
-    models_explain.add_argument("--family", help="the model family, when the size alone is not enough")
-    models_explain.add_argument("--data-dir", help="look in this data folder instead of the one strata launch uses")
-    models_explain.add_argument("--output", choices=("human", "json"), default="human")
-    models_import = models_sp.add_parser("import", help="preview an existing GGUF file set without adopting it")
-    models_import.add_argument("path", metavar="PATH")
-    models_import.add_argument("--plan", action="store_true", required=True,
-                               help="inspect only; adoption requires a qualified model workflow")
-    models_import.add_argument("--output", choices=("human", "json"), default="human")
-    models_remove = models_sp.add_parser("remove", help="remove one of your own builds (a custom .gguf or .strata) from Strata's list: only its run settings go, your model files stay where they are")
-    models_remove.add_argument("model_id", help="the build's id, as `strata models list` shows it")
-    models_remove.add_argument("--install-dir", help="absolute path to a Strata installation")
-    models_remove.add_argument("--yes", action="store_true", help="do it; without it nothing is removed and the command only says what would be")
-    models_remove.add_argument("--output", choices=("human", "json"), default="human")
-    models_reset = models_sp.add_parser("reset", help="put one model back to Strata's current defaults without uninstalling anything: its run config (with the options an older "
-                                                      "version or you added), tuning presets and saved tuning go; model files, packs and engines stay")
-    models_reset.add_argument("model_id", help="the model's id, as `strata models list` shows it")
-    models_reset.add_argument("--install-dir", help="absolute path to a Strata installation")
-    models_reset.add_argument("--yes", action="store_true", help="do it; without it nothing is removed and the command only says what would be")
-    models_reset.add_argument("--output", choices=("human", "json"), default="human")
-    models_move = models_sp.add_parser("move", help="move the model files (models, packs, mtp) to another folder: copied, checked, then the old copies removed")
-    models_move.add_argument("to", metavar="NEW_FOLDER", nargs="?", help="not needed with --resume, --leave or --status")
-    models_move.add_argument("--resume", action="store_true", help="finish a move that was interrupted")
-    models_move.add_argument("--leave", action="store_true", help="give up an interrupted move: keep the old folder and remove the partial copies")
-    models_move.add_argument("--status", action="store_true", help="say whether a move was interrupted (changes nothing)")
-    models_move.add_argument("--from", dest="source", metavar="OLD_FOLDER", help="the folder the models are in now (default: the data folder in use)")
-    models_move.add_argument("--install-dir", help="absolute path to a Strata installation whose run configs should follow the files")
-    models_move.add_argument("--plan", action="store_true", help="say what would happen and change nothing")
-    models_move.add_argument("--cancel-file", metavar="PATH", help="stop (safely) when this file appears")
-    models_move.add_argument("--output", choices=("human", "json", "jsonl"), default="human")
-    from strata_cli import tier_update_cmd
-    tier_update_cmd.add_parser(models_sp)
-    from strata_cli import route_move_cmd
-    route_move_cmd.add_parser(models_sp)
-    from strata_cli import drafting_cmd
-    drafting_cmd.add_parser(sp)
-    from strata_cli import split_cmd
-    split_cmd.add_parser(sp)
-    from strata_cli import topo_cmd
-    topo_cmd.add_parser(sp)
-    engine = sp.add_parser("engine", help="engine tuning and component actions")
+    scan_cmd.add_parsers(tools)
+    monitor_commands.add_status(tools, name="metrics")
+    engine = tools.add_parser("engine", help="engine tuning and component actions")
     engine_sp = engine.add_subparsers(dest="engine_command", required=True)
     calibrate = engine_sp.add_parser("calibrate", help="measure, review and apply engine tuning")
     calibrate.add_argument("--profile", required=True)
@@ -236,107 +115,6 @@ def parser() -> argparse.ArgumentParser:
     calibrate.add_argument("--out", metavar="REPORT.json", help="new report path for --measure")
     calibrate.add_argument("--exclusive", action="store_true", help="assert all model instances using these devices are stopped")
     calibrate.add_argument("--output", choices=("human", "json"), default="human")
-    install = sp.add_parser(
-        "install",
-        help="the explicit installer: engine, models, Python packages (starting and serving never do this)")
-    install.add_argument("--update", action="store_true",
-                         help="update an existing install (what START-HERE.bat --update / ./setup.sh --update run) instead of setting one up")
-    install.add_argument("setup_args", nargs=argparse.REMAINDER,
-                         help="options passed to setup.py, e.g. --family qwen --model Q2_0 --yes")
-    runtime = sp.add_parser(
-        "runtime", help="manage an owned local Strata server instance",
-        description="`runtime start` starts a background service: the engine keeps serving after this terminal "
-                    "closes and until `runtime stop` (or the process named by --die-with-pid ends). "
-                    "`strata serve` is the foreground form: it ends with this terminal.")
-    runtime_sp = runtime.add_subparsers(dest="runtime_command", required=True)
-    runtime_start = runtime_sp.add_parser(
-        "start", help="start a saved profile as a background service under the local owner host (it keeps "
-                      "serving after this terminal closes; stop it with `runtime stop`)")
-    runtime_start.add_argument("--profile", required=True)
-    runtime_start.add_argument("--die-with-pid", type=int, metavar="PID",
-                               help="stop the instance (drained) when this process ends; for an app that owns it")
-    runtime_start.add_argument("--plan", action="store_true")
-    runtime_start.add_argument("--wait", type=float, default=300)
-    runtime_start.add_argument("--shutdown-timeout", type=float, default=30)
-    runtime_start.add_argument("--output", choices=("human", "json"), default="human")
-    runtime_status = runtime_sp.add_parser("status", help="inspect an owned local instance")
-    runtime_status.add_argument("--profile", required=True)
-    runtime_status.add_argument("--output", choices=("human", "json"), default="human")
-    runtime_verify = runtime_sp.add_parser("verify", help="recheck the owned API and one-token generation")
-    runtime_verify.add_argument("--profile", required=True)
-    runtime_verify.add_argument("--wait", type=float, default=300)
-    runtime_verify.add_argument("--load", action="store_true", help="load an unloaded model for the generation check")
-    runtime_verify.add_argument("--plan", action="store_true", help="preview the owned instance and verification effect")
-    runtime_verify.add_argument("--if-owner-id", metavar="OWNER_ID",
-                                help="require the owner shown by verify --plan")
-    runtime_verify.add_argument("--if-instance-id", metavar="INSTANCE_ID",
-                                help="require the instance shown by verify --plan")
-    runtime_verify.add_argument("--output", choices=("human", "json"), default="human")
-    runtime_stop = runtime_sp.add_parser("stop", help="drain and stop an owned local instance")
-    runtime_stop.add_argument("--profile", required=True)
-    runtime_stop.add_argument("--plan", action="store_true", help="review the current owner and instance")
-    runtime_stop.add_argument("--wait", type=float, default=330)
-    runtime_stop.add_argument("--if-owner-id", help="require the owner ID from --plan")
-    runtime_stop.add_argument("--if-instance-id", help="require the instance ID from --plan")
-    runtime_stop.add_argument("--output", choices=("human", "json"), default="human")
-    runtime_cleanup = runtime_sp.add_parser(
-        "cleanup", help="end servers and engines Strata started whose owner is gone (each is checked by PID, "
-                        "start time and command line first; a running instance is never touched)")
-    runtime_cleanup.add_argument("--profile", help="only this profile's leftovers")
-    runtime_cleanup.add_argument("--output", choices=("human", "json"), default="human")
-    runtime_restart = runtime_sp.add_parser("restart", help="drain and rerun an owned saved profile")
-    runtime_restart.add_argument("--profile", required=True)
-    runtime_restart.add_argument("--plan", action="store_true", help="compare current and saved launch without draining")
-    runtime_restart.add_argument("--allow-source-switch", action="store_true",
-                                 help="permit a new source config file when the old file remains available for rollback")
-    runtime_restart.add_argument("--allow-source-migration", action="store_true",
-                                 help="permit edited run config bytes using a private rollback snapshot")
-    runtime_restart.add_argument("--wait", type=float, default=1000)
-    runtime_restart.add_argument("--startup-wait", type=float, default=300)
-    runtime_restart.add_argument("--if-profile-revision", metavar="REVISION")
-    runtime_restart.add_argument("--if-owner-id", metavar="OWNER_ID",
-                                 help="require the owner ID shown in --plan")
-    runtime_restart.add_argument("--if-instance-id", metavar="INSTANCE_ID",
-                                 help="require the instance ID shown in --plan")
-    runtime_restart.add_argument("--if-source-sha256", metavar="SHA256",
-                                 help="require the candidate source bytes shown in --plan")
-    runtime_restart.add_argument("--output", choices=("human", "json"), default="human")
-    ops = sp.add_parser("ops", help="edit and run typed local operator recipes")
-    ops_sp = ops.add_subparsers(dest="ops_command", required=True)
-    ops_items = []
-    for action in ("init", "list", "create", "show", "edit", "set", "history", "rollback",
-                   "plan", "run", "runs", "result"):
-        item = ops_sp.add_parser(action)
-        ops_items.append(item)
-        if action == "result":
-            item.add_argument("operation_id")
-        elif action not in ("init", "list", "runs"):
-            item.add_argument("name")
-        item.add_argument("--profile", required=True)
-        item.add_argument("--output", choices=("human", "json"), default="human")
-        if action == "runs":
-            item.add_argument("--limit", type=int, default=20)
-        if action == "create":
-            item.add_argument("--kind", choices=("runtime.restart", "engine.calibrate.measure",
-                                                       "components.verify"), required=True)
-        if action == "set":
-            item.add_argument("assignment", metavar="KEY=VALUE")
-            item.add_argument("--plan", action="store_true")
-        if action == "rollback":
-            item.add_argument("--to", required=True, metavar="REVISION")
-        if action == "run":
-            item.add_argument("--exclusive", action="store_true",
-                              help="assert exclusive device access for a calibration measurement")
-            item.add_argument("--if-revision", metavar="REVISION",
-                              help="fail if the saved recipe changed since preview")
-            item.add_argument("--if-profile-revision", metavar="REVISION",
-                              help="fail if the saved serving profile changed since preview")
-            item.add_argument("--if-owner-id", metavar="OWNER_ID",
-                              help="require the runtime owner shown in a restart recipe plan")
-            item.add_argument("--if-instance-id", metavar="INSTANCE_ID",
-                              help="require the runtime instance shown in a restart recipe plan")
-            item.add_argument("--if-source-sha256", metavar="SHA256",
-                              help="require the candidate run-config bytes shown in a restart recipe plan")
     bench = sp.add_parser("bench", help="explicit serving benchmark with local JSON evidence")
     bench_sp = bench.add_subparsers(dest="bench_command", required=True)
     bench_run = bench_sp.add_parser("run", help="the standard benchmark (docs/BENCHMARK_PROTOCOL.md), or a serving suite")
@@ -394,8 +172,9 @@ def parser() -> argparse.ArgumentParser:
     bench_compare.add_argument("candidate")
     bench_compare.add_argument("--output", choices=("human", "json", "markdown"), default="human")
     bench_compare.add_argument("--out", metavar="NEW_FILE", help="write Markdown to a new file")
-    timeskip = sp.add_parser(
-        "timeskip", help="retain a good result, try a bounded improvement, check it and decide")
+    tune = sp.add_parser("tune", help="performance tuning, presets and timeskip")
+    tune_sp = tune.add_subparsers(dest="tune_command", required=True)
+    timeskip = tune_sp.add_parser("timeskip", help="try and check a bounded improvement")
     timeskip_sp = timeskip.add_subparsers(dest="timeskip_command", required=True)
 
     ts_run = timeskip_sp.add_parser("run", help="checkpoint, attempt a revision, check it and decide")
@@ -441,8 +220,6 @@ def parser() -> argparse.ArgumentParser:
     ts_apply.add_argument("--state-dir", default=None)
     ts_apply.add_argument("--output", choices=("human", "json"), default="human")
 
-    tune = sp.add_parser("tune", help="bounded engine-configuration search with retained evidence")
-    tune_sp = tune.add_subparsers(dest="tune_command", required=True)
 
     tune_plan = tune_sp.add_parser("plan", help="show exactly what a sweep would search, and why not")
     tune_plan.add_argument("--engine", required=True, help="the engine binary to interrogate and measure")
@@ -533,35 +310,8 @@ def parser() -> argparse.ArgumentParser:
     tune_list.add_argument("--output", choices=("human", "json"), default="human")
 
     tune_commands.add_tune_auto(tune_sp)
-    tune_commands.add_presets(sp)
-    from strata_cli.launch import cmd as launch_cmd
-    launch_cmd.add_parsers(sp)
-    monitor_commands.add_status(sp)
-    monitor_commands.add_monitor(sp)
-    monitor_commands.add_logs(sp)
-    monitor_commands.add_connections(sp)
-    code = sp.add_parser("code", help="coding client for the shared Desktop harness")
-    code.add_argument("--workspace")
-    code.add_argument("--resume")
-    code.add_argument("--quiet", action="store_true", help="suppress human informational output")
-    code_sp = code.add_subparsers(dest="code_command")
-    code_run = code_sp.add_parser("run", help="scripted harness turn (requires the shared harness component)")
-    code_run.add_argument("--prompt-file", required=True)
-    code_run.add_argument("--policy", required=True)
-    code_run.add_argument("--output", choices=("jsonl",), default="jsonl")
-    code_run.add_argument("--quiet", action="store_true", default=argparse.SUPPRESS,
-                          help="suppress human informational output")
-    code_sessions = code_sp.add_parser("sessions", help="shared harness sessions")
-    code_sessions.add_argument("action", choices=("list",))
-    code_sessions.add_argument("--output", choices=("human", "json"), default="human")
-    complete = sp.add_parser("complete", help="print a bash, zsh or fish tab-completion script for the strata command")
-    complete.add_argument("--shell", choices=("bash", "zsh", "fish"), default="bash",
-                          help="which shell to print the script for (default bash)")
-    for one_shot in (profile_create, profile_list, profile_show, profile_validate, profile_set,
-                     profile_source, profile_edit, profile_history, profile_rollback, doctor,
-                     components_verify, models_list, models_inspect, models_import, models_move, calibrate,
-                     runtime_start, runtime_status, runtime_verify, runtime_stop, runtime_cleanup, runtime_restart,
-                     *ops_items, bench_run, bench_report, bench_compare, code_sessions, *update_parsers):
+    tune_commands.add_presets(tune_sp)
+    for one_shot in (doctor, calibrate, bench_run, bench_report, bench_compare):
         one_shot.add_argument("--json", action="store_true", help="alias for --output json")
         one_shot.add_argument("--quiet", action="store_true", default=argparse.SUPPRESS,
                               help="suppress human informational output")
@@ -597,264 +347,6 @@ def _success(payload: dict, *, machine: bool, human: str | None = None) -> int:
 def _source(ref: str) -> tuple[Path, dict | None, str | None, dict]:
     path, saved, revision = profiles.resolve(ref)
     return path, saved, revision, profiles.read_run_config(path)
-
-
-def _models(a: argparse.Namespace) -> int:
-    from strata_control import models
-    if a.models_command == "explain":
-        from strata_cli import models_explain
-        try:
-            result = models_explain.explain(a.name, family=a.family, data_dir=a.data_dir)
-        except ValueError as exc:
-            return _error(str(exc), 2, a.output == "json")
-        return _success(result, machine=a.output == "json", human=models_explain.words(result))
-    if a.models_command == "import":
-        result = models.plan_import(a.path)
-        if result["issues"]:
-            if a.output == "json":
-                print(json.dumps({"schema_version": 1, "ok": False, "plan": result},
-                                 ensure_ascii=False, allow_nan=False))
-            else:
-                print(_import_problem(result), file=sys.stderr)
-            return 5
-        return _success({"plan": result}, machine=a.output == "json", human=_import_words(result))
-    if a.models_command == "move":
-        return _models_move(a)
-    if a.models_command == "update":
-        from strata_cli import tier_update_cmd
-        return tier_update_cmd.run(a)
-    if a.models_command == "move-to-main":
-        from strata_cli import route_move_cmd
-        return route_move_cmd.run(a)
-    if a.models_command == "remove":
-        return _models_remove(a)
-    if a.models_command == "reset":
-        return _models_reset(a)
-    if a.models_command == "list":
-        if a.served:
-            if a.install_dir:
-                return _error("--install-dir applies only to local installed models", 2, a.output == "json")
-            from strata_cli import connections
-            resolved = connections.resolve(url=a.url, connection=a.connection,
-                                           credential_env=a.credential_env, timeout=a.timeout)
-            endpoint = Endpoint(resolved["url"], _usable_key(os.environ.get(resolved["credential_env"])),
-                                resolved["timeout_s"], resolved["prefix"])
-            snapshot = endpoint.snapshot()
-            model = snapshot["model"]
-            rows = ([{"id": model["id"], "loaded": model["loaded"],
-                      "instance_id": snapshot["instance"]["id"], "execution_compatibility": "unverified"}]
-                    if model["id"] else [])
-            result = {"scope": "served_current_instance", "server": endpoint.base_url,
-                      "models": rows, "model_count": len(rows),
-                      "note": "current instance only; not an installed-model inventory"}
-            return _success(result, machine=a.output == "json",
-                            human="\n".join(f"{row['id']}  " +
-                                            ("loaded" if row["loaded"] is True else
-                                             "unloaded" if row["loaded"] is False else "load state unknown")
-                                            for row in rows) or "No model ID reported by this server")
-        if a.url or a.connection or a.credential_env or a.timeout is not None:
-            return _error("connection options require --served", 2, a.output == "json")
-        result = models.list_installed(a.install_dir)
-        lines = [f"{item['id']}  {item['component_status']}  "
-                 f"{item.get('name', item.get('error', ''))}" + _custom_tail(item) for item in result["models"]]
-        if not lines:
-            where = ", ".join(result.get("install_dirs") or [result["install_dir"]])
-            lines = [f"No installed models found. Looked in: {where}. "
-                     "If your models are somewhere else, add --install-dir FOLDER (the folder with the strata-*.json files), "
-                     "or run `strata launch` to set one up."]
-        return _success(result, machine=a.output == "json", human="\n".join(lines))
-    result = models.inspect(a.model_id, a.install_dir)
-    item = result["model"]
-    return _success(result, machine=a.output == "json",
-                    human=f"{item['id']}: {item['component_status']}; engine compatibility unverified\n"
-                    f"Config: {item['source_config']}\n"
-                    f"Components: {len(result['components']['components'])}, "
-                    f"issues: {len(result['components']['issues'])}")
-
-
-def _import_problem(plan: dict) -> str:
-    """Why `models import --plan` refused, in plain words (the codes stay in --output json)."""
-    from strata_control import models as own_models
-    words = own_models.problem_words(plan.get("issues") or [], missing=plan.get("missing_shards"))
-    text = f"These files cannot be used as they are: {words}."
-    holds = next((m for m in plan.get("messages") or [] if "holds" in m), "")
-    if holds:
-        text += " " + holds
-    return text
-
-
-def _models_move(a: argparse.Namespace) -> int:
-    from strata_control import discovery, models, models_move as mm
-    machine = a.output in ("json", "jsonl")
-    old = Path(a.source) if a.source else discovery.data_dir(Path.home() / "Strata")[0]
-    if a.status or a.resume or a.leave:
-        return _models_move_unfinished(a, old)
-    if not a.to:
-        print("strata: name the new folder, or use --resume / --leave / --status for an interrupted move.", file=sys.stderr)
-        return 2
-    new = Path(a.to).expanduser()
-    if a.plan:
-        result = mm.plan(old, new)
-        if machine:
-            print(json.dumps({"schema_version": 1, "ok": result["ok"], "plan": result}, ensure_ascii=False, allow_nan=False))
-        else:
-            print(result["issue"]["message"] if result["issue"] else
-                  f"{len(result['models'])} model(s), {result['models_bytes'] / 1e9:.1f} GB; {result['free_bytes'] / 1e9:.1f} GB free in {new}.")
-        return 0 if result["ok"] else 5
-    try:
-        installs = [models.resolve_install(a.install_dir)[0]] if a.install_dir else [p for p, _s in models.all_installs()]
-    except Exception:
-        installs = []
-    configs = [c for i in installs for c in mm.config_files(i)]
-    cancel = Path(a.cancel_file) if a.cancel_file else None
-
-    def show(event: dict) -> None:
-        if a.output == "jsonl":
-            print(json.dumps(event, ensure_ascii=False, allow_nan=False), flush=True)
-        elif not machine:
-            print(f"\r{event['done'] / 1e9:.1f} of {event['total'] / 1e9:.1f} GB  {event['file']}", end="", flush=True)
-    try:
-        summary = mm.move(old, new, on_progress=show, cancelled=(lambda: cancel.exists()) if cancel else None, configs=configs)
-    except mm.MoveError as e:
-        extra = getattr(e, "summary", {})
-        if machine:
-            print(json.dumps({"schema_version": 1, "ok": False, "error": {"code": e.code, "message": str(e), "details": e.details}, **extra}, ensure_ascii=False))
-        else:
-            print(f"\nstrata: {e} {e.details}".rstrip(), file=sys.stderr)
-        return 5
-    if machine:
-        print(json.dumps({"schema_version": 1, "ok": True, "event": "result", **summary}, ensure_ascii=False))
-    else:
-        print("\n" + ("Your models are moved." if summary["done"] else "Moving stopped. Nothing was lost."))
-    return 0 if summary["done"] else 6
-
-
-def _interrupted_words(st: dict) -> str:
-    return (f"A move of your models was interrupted. They are in {st['from']} and {st['to']}. "
-            "Finish it: strata models move --resume. Leave it (keep the models in the first folder): strata models move --leave.")
-
-
-def _models_move_unfinished(a: argparse.Namespace, old: Path) -> int:
-    """`strata models move --status | --resume | --leave`: the move the last run left unfinished (A move was interrupted. Finish it or leave it)."""
-    from strata_control import models, models_move as mm
-    machine = a.output in ("json", "jsonl")
-    st = mm.interrupted(old)
-    if a.status:
-        if machine:
-            print(json.dumps({"schema_version": 1, "ok": True, "interrupted": st}, ensure_ascii=False, allow_nan=False))
-        else:
-            print(_interrupted_words(st) if st else "No move was interrupted.")
-        return 0
-    if not st:
-        if machine:
-            print(json.dumps({"schema_version": 1, "ok": False, "error": {"code": "nothing", "message": "No move was interrupted.", "details": ""}}))
-        else:
-            print("strata: no move was interrupted.", file=sys.stderr)
-        return 5
-    try:
-        installs = [models.resolve_install(a.install_dir)[0]] if a.install_dir else [p for p, _s in models.all_installs()]
-    except Exception:
-        installs = []
-    configs = [c for i in installs for c in mm.config_files(i)]
-    if a.leave:
-        try:
-            result = mm.leave(Path(st["from"]), Path(st["to"]), configs=configs)
-        except mm.MoveError as e:
-            if machine:
-                print(json.dumps({"schema_version": 1, "ok": False, "error": {"code": e.code, "message": str(e), "details": e.details}}, ensure_ascii=False))
-            else:
-                print(f"strata: {e} {e.details}".rstrip(), file=sys.stderr)
-            return 5
-        if machine:
-            print(json.dumps({"schema_version": 1, "ok": True, "event": "result", "left": True, **result}, ensure_ascii=False))
-        else:
-            print(f"Done. Your models stay in {st['from']}; the partial copies in {st['to']} were removed.")
-        return 0
-    a.to, a.source, a.resume, a.status, a.leave = st["to"], st["from"], False, False, False
-    return _models_move(a)
-
-
-def _custom_tail(item: dict) -> str:
-    """` [Custom] 12 GB, a build of inkling-2-mini SQ-20` after a custom build's name in `strata models list` (nothing for the official installs)."""
-    if item.get("custom") is not True:
-        return ""
-    from strata_cli.launch import custom
-    size = custom.size_words(item.get("custom_bytes"))
-    base = " ".join(x for x in (str(item.get("base_family") or ""), str(item.get("base_model") or "")) if x)
-    return f"  [{custom.BADGE}]" + (f" {size}" if size else "") + (f", a build of {base}" if base else "")
-
-
-def _models_remove(a: argparse.Namespace) -> int:
-    """`strata models remove ID`: a custom build leaves Strata's list; only its run config is deleted. The weights are never touched, and an
-    official install is refused here (it has its own removal in the app)."""
-    from strata_cli.launch import custom
-    from strata_control import models
-    from strata_control.profiles import ProfileError
-    machine = a.output == "json"
-    try:
-        found = models.inspect(a.model_id, a.install_dir)["model"]
-    except ProfileError as exc:
-        return _error(str(exc), 5, machine)
-    path = Path(found["source_config"])
-    entry = custom.read_custom(path)
-    if entry is None:
-        return _error(f"{a.model_id} is not one of your own builds, so `strata models remove` does not remove it.", 2, machine)
-    if not a.yes:
-        text = (f"This would remove '{entry['display_name']}' ({entry['id']}) from Strata's list by deleting {path.name}. {custom.KEPT_WORDS} "
-                "Run it again with --yes to do it.")
-        return _success({"removed": [], "would_remove": [path.name], "kept_files": True}, machine=machine, human=text)
-    try:
-        removed = custom.remove_reference(path)
-    except (OSError, ValueError) as exc:
-        return _error(f"Could not remove {path.name}: {exc}", 5, machine)
-    return _success({"removed": removed, "kept_files": True}, machine=machine,
-                    human=f"Removed '{entry['display_name']}' from Strata's list ({', '.join(removed)}). {custom.KEPT_WORDS}")
-
-
-def _models_reset(a: argparse.Namespace) -> int:
-    """`strata models reset ID`: the model goes back to Strata's current defaults (strata_control/model_reset.py).  Only its run settings go; the model files stay."""
-    from strata_cli import ram_budget_move
-    from strata_control import model_reset, models, presets, profiles
-    from strata_cli.launch import runner as launch_runner
-    from strata_control.profiles import ProfileError
-    machine = a.output == "json"
-    try:
-        found = models.inspect(a.model_id, a.install_dir)["model"]
-    except ProfileError as exc:
-        return _error(str(exc), 5, machine)
-    path = Path(found["source_config"])
-    try:
-        setup_module = ram_budget_move._load_setup()
-        if not a.yes:
-            result = model_reset.plan(path, setup_module=setup_module, presets_module=presets, profiles_module=profiles)
-            return _success({"applied": False, "plan": result}, machine=machine, human=model_reset.words(result, False))
-        result = model_reset.apply(path, setup_module=setup_module, presets_module=presets, profiles_module=profiles, launch_dir=launch_runner.launch_dir(create=False))
-    except OSError as exc:
-        return _error(str(exc), 5, machine)
-    return _success({"applied": True, "result": result}, machine=machine, human=model_reset.words(result, True))
-
-
-def _import_words(plan: dict) -> str:
-    """The plain-words result of `strata models import --plan`: what the files are, what is already set up, what changes (nothing)."""
-    cand = plan.get("candidate_selection") or {}
-    kind = ".strata" if plan.get("file_kind") == "strata" else "GGUF"
-    lines = [f"{plan['file_count']} {kind} file(s): {plan['file_set_status']}"]
-    if cand.get("custom"):
-        lines.append(f"These files are your own build of {cand.get('family_title') or cand['family']}: Strata runs them with the settings of {cand['model']} "
-                     f"and lists them as '{cand.get('suggested_label') or 'Custom build'}' (change it with --custom-label NAME in `strata launch --model-path`). "
-                     "They are used where they are, never copied; the official build is not replaced.")
-    elif cand.get("family"):
-        lines.append(f"These files are Strata's {cand['family']} {cand['model']}.")
-    done = plan.get("already_set_up")
-    if done:
-        have = [name for key, name in (("pack", "prepared model data"), ("mtp", "draft layer"), ("mmproj", "picture reader")) if done.get(key)]
-        if done.get("config"):
-            lines.append(f"Already set up: {done['config']}" + (f" (with the {', '.join(have)})" if have else ""))
-        elif have:
-            lines.append(f"Prepared files found beside it: {', '.join(have)}.")
-    lines.append(f"Adoption: {plan['adoption_status']}")
-    lines.append("No files changed")
-    return "\n".join(lines)
 
 
 def _redact_argv(args: list[str]) -> list[str]:
@@ -1122,71 +614,6 @@ def _serve(a: argparse.Namespace) -> int:
         os.close(lease)
 
 
-def _profile_command(a: argparse.Namespace) -> int:
-    machine = a.output == "json"
-    if a.profile_command == "create":
-        saved, revision = profiles.create(a.name, a.from_config)
-        return _success({"profile": saved, "revision": revision}, machine=machine,
-                        human=f"Saved profile {a.name} at revision {revision}")
-    if a.profile_command == "list":
-        items = profiles.list_profiles()
-        human = "\n".join(f"{item['id']}  {item.get('revision', item.get('error'))}" for item in items) or "No saved profiles"
-        return _success({"profiles": items}, machine=machine, human=human)
-    saved, revision = profiles.load(a.name)
-    if a.profile_command == "use-config":
-        proposed, previous = profiles.propose_source(a.name, a.from_config)
-        if previous != revision:
-            raise ProfileError("profile changed during source preview; plan it again", 6)
-        if a.if_revision is not None and a.if_revision != previous:
-            raise ProfileError("profile changed after preview; plan it again before selecting a config", 6)
-        change = {"before": saved["source_config"], "after": proposed["source_config"]}
-        if a.plan:
-            return _success({"profile": a.name, "revision": previous, "source_config": change,
-                             "model_name": profiles.read_run_config(Path(proposed["source_config"])).get("model_name"),
-                             "would_save": change["before"] != change["after"]}, machine=machine,
-                            human=f"Config: {change['before']} -> {change['after']}")
-        saved, revision = profiles.save(a.name, proposed, expected_revision=previous)
-        return _success({"profile": saved, "previous_revision": previous, "revision": revision,
-                         "source_config": change}, machine=machine,
-                        human=f"Saved source config for {a.name}: {change['before']} -> {change['after']}; "
-                              "running instance unchanged")
-    if a.profile_command == "set":
-        proposed, previous = profiles.propose_values(a.name, a.assignments)
-        changes = {key: {"before": saved["overrides"].get(key), "after": value}
-                   for key, value in proposed["overrides"].items() if saved["overrides"].get(key) != value}
-        if a.plan:
-            return _success({"profile": a.name, "revision": previous, "changes": changes,
-                             "would_save": bool(changes)}, machine=machine)
-        saved, revision = profiles.save(a.name, proposed, expected_revision=previous)
-        return _success({"profile": saved, "previous_revision": previous, "revision": revision,
-                         "changes": changes}, machine=machine,
-                        human=f"Saved profile {a.name}: {previous} -> {revision}\n" +
-                              "\n".join(f"  {key}: {value['before']!r} -> {value['after']!r}" for key, value in changes.items()))
-    if a.profile_command == "edit":
-        previous_value = saved
-        saved, previous, revision = profiles.edit(a.name)
-        changes = {key: {"before": previous_value.get(key), "after": saved.get(key)}
-                   for key in saved if previous_value.get(key) != saved.get(key)}
-        return _success({"profile": saved, "previous_revision": previous, "revision": revision,
-                         "changes": changes}, machine=machine,
-                        human=f"Saved profile {a.name}: {previous} -> {revision}")
-    if a.profile_command == "history":
-        entries = profiles.history(a.name)
-        return _success({"profile": a.name, "history": entries}, machine=machine,
-                        human="\n".join(f"{item['revision']}  {'current' if item.get('current') else 'saved'}"
-                                        for item in entries))
-    if a.profile_command == "rollback":
-        saved, previous, revision = profiles.rollback(a.name, a.to)
-        return _success({"profile": saved, "previous_revision": previous, "revision": revision}, machine=machine,
-                        human=f"Restored profile {a.name}: {previous} -> {revision}; running instances are unchanged")
-    result = {"profile": saved, "revision": revision}
-    if a.profile_command == "validate" or a.effective:
-        plan, _ = _launch_plan(a.name)
-        result["plan"] = plan
-    return _success(result, machine=machine, human=(f"Profile {a.name} is valid at revision {revision}"
-                    if a.profile_command == "validate" else None))
-
-
 def _doctor(a: argparse.Namespace) -> int:
     machine = a.output == "json"
     ref = getattr(a, "profile", None)
@@ -1218,6 +645,8 @@ def _direct_calibration(ref: str, kind: str, report_path: Path, action) -> tuple
     if saved is None:
         return None, action()
     from strata_control import journal
+    if revision is None:
+        raise ProfileError("missing profile revision", 2)
     return journal.run_direct(saved["id"], kind, revision,
                               {"report_path": str(report_path.expanduser().resolve()), "exclusive_ack": True},
                               action)
@@ -1342,7 +771,7 @@ def _bench(a: argparse.Namespace) -> int:
         base_std, cand_std = bench_standard.load_if_standard(Path(a.baseline)), bench_standard.load_if_standard(Path(a.candidate))
         if (base_std is None) != (cand_std is None):
             raise ProfileError("cannot compare a standard benchmark result with a serving-suite result: give two results of the same kind", 5)
-        if base_std is not None:
+        if base_std is not None and cand_std is not None:
             result = bench_standard.compare(base_std, cand_std)
             if a.output == "markdown":
                 rendered = bench_standard.markdown_comparison(result)
@@ -1388,6 +817,7 @@ def _bench(a: argparse.Namespace) -> int:
                       machine)
     if a.require_managed_match and not a.profile:
         return _error("--require-managed-match needs a saved --profile", 2, machine)
+    saved = None
     profile_identity = None
     if a.profile:
         path, saved, revision, cfg = _source(a.profile)
@@ -1487,7 +917,7 @@ def _bench_standard(a: argparse.Namespace, machine: bool) -> int:
         with lease, bench_standard.term_is_interrupt(), contextlib.redirect_stdout(sys.stderr):
             def log(message: str) -> None:
                 print(message, file=sys.stderr, flush=True)
-            if a.profile and target.get("/health", timeout=5) is None:
+            if a.profile and plan is not None and target.get("/health", timeout=5) is None:
                 if a.no_start:
                     raise ProfileError("no server is answering at the profile's address and --no-start was given", 5)
                 scratch = Path(tempfile.mkdtemp(prefix="strata-bench-"))
@@ -1524,142 +954,6 @@ def _bench_standard(a: argparse.Namespace, machine: bool) -> int:
         print(bench_standard.format_plain(doc))
         print(f"\nReport: {out_dir.resolve() / 'README.md'}\nResult: {path.resolve()}")
     return 0 if ok else 6
-
-
-def _runtime(a: argparse.Namespace) -> int:
-    from strata_control import management
-    machine = a.output == "json"
-    if a.runtime_command == "cleanup":
-        from strata_control import runtime
-        result = runtime.cleanup(a.profile)
-        if machine:
-            print(json.dumps({"schema_version": 1, **result}, ensure_ascii=False, allow_nan=False))
-        else:
-            print(f"ended {len(result['ended'])} leftover process(es)" +
-                  (f"; {len(result['stuck'])} would not end" if result["stuck"] else "") +
-                  (f"; {len(result['unverifiable'])} could not be identified here and were left alone"
-                   if result["unverifiable"] else ""))
-        return 0 if result["ok"] else result["exit_code"]
-    result = management.runtime_action(
-        a.runtime_command, a.profile, plan=getattr(a, "plan", False),
-        die_with_pid=getattr(a, "die_with_pid", None),
-        wait=getattr(a, "wait", 300),
-        shutdown_timeout=getattr(a, "shutdown_timeout", 30),
-        startup_wait=getattr(a, "startup_wait", 300), load=getattr(a, "load", False),
-        if_profile_revision=getattr(a, "if_profile_revision", None),
-        if_owner_id=getattr(a, "if_owner_id", None),
-        if_instance_id=getattr(a, "if_instance_id", None),
-        allow_source_switch=getattr(a, "allow_source_switch", False),
-        allow_source_migration=getattr(a, "allow_source_migration", False),
-        if_source_sha256=getattr(a, "if_source_sha256", None))
-    if a.runtime_command in ("start", "stop", "verify") and a.plan and result.get("ok"):
-        return _success({"plan": result["plan"]}, machine=machine)
-    if machine:
-        print(json.dumps({"schema_version": 1, **result}, ensure_ascii=False, allow_nan=False))
-    else:
-        readiness_label = {"generation_ready": "generation checked",
-                           "unloaded": "API verified; model unloaded"}.get(result.get("readiness_state"))
-        print(f"{a.profile}: {result.get('state', 'unknown')}" +
-              (f"  instance {result['instance_id']}" if result.get("instance_id") else "") +
-              (f"  {result['api_url']}" if result.get("api_url") else "") +
-              ("  config/launch verified" if result.get("launch_attested") else "") +
-              (f"  {readiness_label}" if readiness_label else "") +
-              (f"  {result['error']}" if result.get("error") else ""))
-        if not result["ok"] and a.runtime_command in ("start", "restart", "verify"):
-            for line in _engine_log_hint(a.profile):
-                print(line, file=sys.stderr)
-    return 0 if result["ok"] else result.get("exit_code", 6)
-
-
-def _engine_log_hint(profile: str) -> list[str]:
-    """Where the engine wrote why it stopped, and its last lines: "server_exited" alone names nothing to read."""
-    try:
-        path, _saved, _revision = profiles.resolve(profile)
-        log = profiles.read_run_config(path).get("log")
-        if not isinstance(log, str) or not log:
-            return []
-        text = Path(log).expanduser().read_text(encoding="utf-8", errors="replace")
-    except (ProfileError, OSError, ValueError, KeyError):
-        return []
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    tail = lines[-3:]
-    return [f"engine log: {log}"] + [f"  {line[:300]}" for line in tail]
-
-
-def _ops(a: argparse.Namespace) -> int:
-    from strata_control import journal, recipes
-    machine = a.output == "json"
-    action = a.ops_command
-    if action == "init":
-        created = recipes.initialize(a.profile)
-        return _success({"profile": a.profile, "created": created}, machine=machine,
-                        human=("Created: " + ", ".join(created) if created else "Recipes already initialized"))
-    if action == "list":
-        items = recipes.list_recipes(a.profile)
-        return _success({"profile": a.profile, "recipes": items}, machine=machine,
-                        human="\n".join(f"{item['id']}  {item.get('kind', item.get('error'))}" for item in items)
-                              or "No recipes; use strata ops init --profile NAME")
-    if action == "runs":
-        runs = journal.list_runs(a.profile, limit=a.limit)
-        return _success({"profile": a.profile, "runs": runs}, machine=machine,
-                        human="\n".join(f"{item['operation_id']}  {item.get('state', item.get('error'))}"
-                                        for item in runs) or "No operation runs recorded")
-    if action == "result":
-        record = journal.load(a.profile, a.operation_id)
-        return _success({"record": record}, machine=machine)
-    if action == "create":
-        recipe, revision = recipes.create(a.profile, a.name, a.kind)
-        return _success({"recipe": recipe, "revision": revision}, machine=machine,
-                        human=f"Created recipe {a.name} ({a.kind}) at {revision}")
-    if action == "show":
-        recipe, revision = recipes.load(a.profile, a.name)
-        return _success({"recipe": recipe, "revision": revision}, machine=machine)
-    if action == "edit":
-        recipe, previous, revision = recipes.edit(a.profile, a.name)
-        return _success({"recipe": recipe, "previous_revision": previous, "revision": revision},
-                        machine=machine, human=f"Saved recipe {a.name}: {previous} -> {revision}")
-    if action == "set":
-        recipe, revision = recipes.propose_value(a.profile, a.name, a.assignment)
-        if a.plan:
-            current, _ = recipes.load(a.profile, a.name)
-            return _success({"recipe": recipe, "revision": revision, "would_save": recipe != current}, machine=machine)
-        saved, new_revision = recipes.save(a.profile, a.name, recipe, revision)
-        return _success({"recipe": saved, "previous_revision": revision, "revision": new_revision},
-                        machine=machine, human=f"Saved recipe {a.name}: {revision} -> {new_revision}")
-    if action == "history":
-        entries = recipes.history(a.profile, a.name)
-        return _success({"profile": a.profile, "recipe": a.name, "history": entries}, machine=machine,
-                        human="\n".join(f"{item['revision']}  {'current' if item.get('current') else 'saved'}"
-                                        for item in entries))
-    if action == "rollback":
-        recipe, previous, revision = recipes.rollback(a.profile, a.name, a.to)
-        return _success({"recipe": recipe, "previous_revision": previous, "revision": revision},
-                        machine=machine, human=f"Restored recipe {a.name}: {previous} -> {revision}")
-    if action == "plan":
-        plan = recipes.plan(a.profile, a.name)
-        ok = plan["operation"]["ok"]
-        if machine:
-            print(json.dumps({"schema_version": 1, "ok": ok, "plan": plan}, ensure_ascii=False, allow_nan=False))
-        else:
-            print(json.dumps(plan, indent=2, ensure_ascii=False))
-        return 0 if ok else plan["operation"].get("exit_code", 5)
-    recipe, _ = recipes.load(a.profile, a.name)
-    if a.exclusive and recipe["kind"] != "engine.calibrate.measure":
-        return _error("--exclusive applies only to calibration recipes", 2, machine)
-    with contextlib.redirect_stdout(sys.stderr):
-        operation = recipes.run(a.profile, a.name, exclusive_ack=a.exclusive,
-                                expected_revision=a.if_revision,
-                                expected_profile_revision=a.if_profile_revision,
-                                expected_owner_id=a.if_owner_id,
-                                expected_instance_id=a.if_instance_id,
-                                expected_source_sha256=a.if_source_sha256)
-    ok = operation["result"]["ok"]
-    if machine:
-        print(json.dumps({"schema_version": 1, "ok": ok, "operation": operation},
-                         ensure_ascii=False, allow_nan=False))
-    else:
-        print(json.dumps(operation, indent=2, ensure_ascii=False))
-    return 0 if ok else operation["result"].get("exit_code", 5)
 
 
 def _timeskip(a: argparse.Namespace) -> int:
@@ -1793,8 +1087,8 @@ def _timeskip(a: argparse.Namespace) -> int:
         print(f"  decision: {dec.get('outcome')} ({dec.get('reason')})")
         if dec.get("needs_user_review"):
             print("  the evidence does not justify an automatic choice; compare and select")
-    print(f"  inspect: strata timeskip status {result['id']}")
-    print(f"  preview: strata timeskip apply {result['id']} --dry-run")
+    print(f"  inspect: strata tune timeskip status {result['id']}")
+    print(f"  preview: strata tune timeskip apply {result['id']} --dry-run")
     if result["state"] in ("failed", "interrupted"):
         return _error(result.get("error") or result["state"], 6, False)
     return 0
@@ -2164,232 +1458,27 @@ def _tune_rollback(a: argparse.Namespace, *, store_root: Path) -> int:
     return 0
 
 
-def _components_plan(a: argparse.Namespace) -> int:
-    """Read a component manifest and report whether it may be used on this machine.
-
-    This is the input that decides what gets downloaded and unpacked, so it is read strictly and the
-    platform and backend gates are applied before anything is fetched. An unsupported combination is
-    reported as unsupported rather than attempted.
-    """
-    from strata_control import components
-    path = Path(a.manifest)
-    if not path.exists():
-        return _error(f"no component manifest at {path}", 2, a.output == "json")
-    try:
-        component = components.parse_manifest(path.read_text(encoding="utf-8"))
-    except components.ComponentError as e:
-        return _error(str(e), e.code, a.output == "json")
-
-    target = a.target or components.host_platform()
-    reasons = components.check_compatible(component, target=target, backend=a.backend)
-    payload = {
-        "id": component.id, "version": component.version, "kind": component.kind,
-        "backend": component.backend, "target": target,
-        "platforms": list(component.platforms), "cache_key": component.cache_key,
-        "usable": not reasons, "reasons": reasons,
-        "artifacts": [{"name": art.name, "bytes": art.bytes, "sha256": art.sha256,
-                       "format": art.format} for art in component.artifacts],
-        "total_bytes": sum(art.bytes for art in component.artifacts),
-        "requires": list(component.requires), "entrypoint": component.entrypoint,
-    }
-    if a.output == "json":
-        return _success(payload, machine=True)
-    print(f"{component.id} {component.version}  ({component.kind}"
-          + (f", {component.backend}" if component.backend else "") + ")")
-    print(f"  platforms  {', '.join(component.platforms)}")
-    print(f"  target     {target}")
-    print(f"  payload    {payload['total_bytes'] / (1 << 20):.1f} MiB in "
-          f"{len(component.artifacts)} artifact(s)")
-    print(f"  cache key  {component.cache_key[:16]} (the bytes, not the version label)")
-    if a.backend:
-        print(f"  backend    {a.backend}")
-    print(f"  usable     {'yes' if payload['usable'] else 'NO'}")
-    for reason in reasons:
-        print(f"    - {reason}")
-    if component.requires:
-        print(f"  requires   {', '.join(component.requires)}")
-    print("  nothing was downloaded, unpacked or changed")
-    return 0
-
-
-def _components_engine(a: argparse.Namespace) -> int:
-    """Which engine package the local component folder offers this PC. Read-only; a missing engine is a notice with a
-    non-zero exit (5), never a fetch."""
-    from strata_control import engine_component, shape_engine
-    root = Path(a.components_dir) if a.components_dir else None
-    try:
-        report = engine_component.status(root, backend=a.backend, full=a.full)
-    except engine_component.ComponentProblem as exc:
-        return _error(str(exc), 2, a.output == "json")
-    code = 0 if report["usable"] else 5
-    if a.output == "json":
-        print(json.dumps({"schema_version": 1, "ok": report["usable"], **report}, ensure_ascii=False))
-        return code
-    print(f"component folder  {report['components_dir']}")
-    print(f"this PC           {report['platform']}, {report['backend'] or 'no GPU found'} ({report['backend_source']})")
-    for item in report["installed"]:
-        print(f"  installed       {item['version']} {item['platform']}-{item['backend']}  {item['root']}")
-    for item in report["problems"]:
-        print(f"  unusable        {item['folder']}: {item['problem']}")
-    if report["usable"]:
-        print(f"engine            {report['engine']['exe']}  (version {report['engine']['version']})")
-    else:
-        print(report["notice"], file=sys.stderr)
-    for row in report.get("shapes") or []:             # the engines of model shapes, only on a PC that has one (strata_control/shape_engine.py)
-        print(f"engine for {shape_engine.label(row['shape'])}  " + (f"{row['engine']['exe']}  (version {row['engine']['version']})" if row["usable"] else str(row.get("notice"))))
-    notice = engine_component.cached_notice(root)
-    if notice:
-        print(notice)
-    print("nothing was downloaded or changed")
-    return code
-
-
-def _components_backends(a: argparse.Namespace) -> int:
-    """The committed OS and backend matrix, so an unsupported combination is visible up front."""
-    from strata_control import components
-    here = components.host_platform()
-    rows = []
-    for backend, platforms in sorted(components.BACKEND_MATRIX.items()):
-        rows.append({"backend": backend, "platforms": list(platforms), "here": here in platforms})
-    if a.output == "json":
-        return _success({"host": here, "matrix": rows}, machine=True)
-    print(f"this machine is {here}")
-    print()
-    for row in rows:
-        mark = "supported here" if row["here"] else "not supported here"
-        print(f"  {row['backend']:<6} {', '.join(row['platforms']):<45} {mark}")
-    print()
-    print("  Unsupported combinations are not attempted. A combination that is listed but has not")
-    print("  been qualified on real hardware is prepared, not claimed: see packaging/README.md.")
-    return 0
-
-
-def _install(a: argparse.Namespace) -> int:
-    """The one place the terminal acquires anything: it hands over to the installer (setup.py) of a full Strata
-    folder, which is where pip, the engine and the models are fetched. A folder without it (the terminal archive)
-    says so and names what to do instead."""
-    installer = Path(os.environ.get("STRATA_INSTALL_DIR") or ROOT) / "setup.py"
-    if not installer.is_file():
-        return _error("this folder has no installer (setup.py). Engines, models and updates are installed from a "
-                      "full Strata folder with START-HERE.bat / ./setup.sh (with --update to update); "
-                      "set STRATA_INSTALL_DIR to that folder to run it from here. To update the engine and Control "
-                      "from the signed update feed, run `strata update`", 5)
-    extra = [x for x in a.setup_args if x != "--"]
-    env = dict(os.environ)
-    if (ROOT / "python").is_dir() and (ROOT / "VERSION").is_file():
-        # the Terminal bundle: its installer only downloads and prepares the model (no pip, no engine fetch, no compiler)
-        env["STRATA_CONTROL_INSTALL"] = "1"
-        from strata_cli.launch.catalog import install_root
-        env.setdefault("STRATA_INSTALL_DIR", str(install_root()))
-        try:                                             # #7012: setup writes its run configs here; a Terminal-only install has no such folder yet
-            Path(env["STRATA_INSTALL_DIR"]).mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass                                         # setup says what it cannot write
-    return subprocess.call([sys.executable, str(installer), "--update" if a.update else "--setup", *extra],
-                           cwd=str(installer.parent), env=env)
-
-
-def _access_retry(a: argparse.Namespace, error: BaseException) -> int | None:
-    """A file in Strata's own per-user folders that this user cannot open (a run as administrator made it) is repaired once
-    and the command runs again; if that does not help the person gets one plain sentence, with the technical text after it."""
-    try:
-        from strata_control import private_files
-    except ImportError:
-        return None
-    if not (isinstance(error, PermissionError) or "PermissionError" in str(error)):
-        return None
-    as_json = bool(getattr(a, "json", False) or getattr(a, "output", None) in ("json", "jsonl"))
-    in_use = private_files.is_sharing_violation(error)
-    if getattr(a, "_access_retried", False):
-        message = private_files.IN_USE_MESSAGE if in_use else private_files.ACCESS_MESSAGE
-        return _error(f"{message} (details: {error})", 5, as_json)
-    a._access_retried = True
-    if in_use:
-        time.sleep(1.5)                                  # a scanner or a sync tool lets go of the file in a moment; repairing would not help
-    else:
-        private_files.repair_known_roots()
-    return _run(a)
-
-
-def _repair_access(a: argparse.Namespace) -> int:
-    from strata_control import private_files
-    report = private_files.repair_known_roots()
-    if getattr(a, "output", "human") == "json":
-        print(json.dumps({"ok": not report["failed"], **report}))
-    else:
-        print(f"checked {report['checked']} entries, repaired {report['repaired']}, could not repair {report['failed']}")
-        if report["failed"]:
-            print(private_files.ACCESS_MESSAGE)
-    return 0 if not report["failed"] else 5
-
-
 def _run(a: argparse.Namespace) -> int:
     try:
         if a.command == "serve":
             return _serve(a)
-        if a.command == "install":
-            return _install(a)
-        if a.command == "repair-access":
-            return _repair_access(a)
-        if a.command == "profile":
-            return _profile_command(a)
-        if a.command == "components" and a.components_command == "plan":
-            return _components_plan(a)
-        if a.command == "components" and a.components_command == "backends":
-            return _components_backends(a)
-        if a.command == "components" and a.components_command == "engine":
-            return _components_engine(a)
-        if a.command == "update" or (a.command == "components" and a.components_command in ("update", "rollback", "install-file", "engines", "use", "remove", "add-build")):
-            from strata_cli import update_cmd
-            return update_cmd.run(a)
-        if a.command in ("doctor", "components"):
+        if a.command == "doctor":
             return _doctor(a)
-        if a.command == "models":
-            return _models(a)
         if a.command == "scan":
             from strata_cli import scan_cmd
             return scan_cmd.run(a)
-        if a.command == "downloads":
-            from strata_cli import downloads_cmd
-            return downloads_cmd.run(a)
         if a.command == "engine":
             return _calibration(a)
-        if a.command == "drafting":
-            from strata_cli import drafting_cmd as _drafting_cmd
-            return _drafting_cmd.run(a)
-        if a.command == "split-engine":
-            from strata_cli import split_cmd as _split_cmd
-            return _split_cmd.run(a)
-        if a.command == "topo":
-            from strata_cli import topo_cmd as _topo_cmd
-            return _topo_cmd.run(a)
         if a.command == "bench":
             return _bench(a)
         if a.command == "timeskip":
             return _timeskip(a)
         if a.command == "presets":
             return tune_commands.presets_command(a)
-        if a.command == "complete":
-            from strata_cli import completion
-            sys.stdout.write(completion.script(parser(), a.shell))
-            return 0
-        if a.command in ("launch", "connect"):
-            from strata_cli.launch import cmd as launch_cmd
-            return launch_cmd.run_launch(a) if a.command == "launch" else launch_cmd.run_connect(a)
         if a.command == "tune":
             return _tune(a)
-        if a.command == "runtime":
-            return _runtime(a)
-        if a.command == "ops":
-            return _ops(a)
-        if a.command == "code":
-            return _error("the shared Desktop harness component is not installed; coding sessions are unavailable", 5,
-                          getattr(a, "output", None) in ("json", "jsonl"))
         return monitor_commands.run(a)
     except ValueError as e:
-        retried = _access_retry(a, e)
-        if retried is not None:
-            return retried
         if a.command == "serve" and a.output == "jsonl":
             return _serve_error(a, str(e), getattr(e, "exit_code", 2))
         return _error(str(e), getattr(e, "exit_code", 2),
@@ -2397,9 +1486,6 @@ def _run(a: argparse.Namespace) -> int:
     except BrokenPipeError:
         return 0
     except OSError as e:
-        retried = _access_retry(a, e)
-        if retried is not None:
-            return retried
         if a.command == "serve" and a.output == "jsonl":
             return _serve_error(a, _file_words(e), 6)
         return _error(_file_words(e), 6,
@@ -2437,21 +1523,6 @@ class _QuietCapture:
         return self.text
 
 
-def _install_argv(argv: list[str]) -> list[str]:
-    """`strata install` hands everything after it to setup.py (`strata install --family qwen --model IQ3_XXS --yes`). argparse cannot do that
-    by itself: an option it does not know ahead of the first plain word (--source, --family) was refused as "unrecognized arguments", or
-    split from its value (#4188). So the options of setup.py go behind a `--`, and only `--update` and --help stay strata's own."""
-    if not argv or argv[0] != "install":
-        return argv
-    rest = list(argv[1:])
-    if rest and rest[0] in ("-h", "--help"):
-        return argv
-    update = "--update" in rest
-    if update:
-        rest.remove("--update")
-    return ["install", *(["--update"] if update else []), "--", *rest]
-
-
 def main(argv: list[str] | None = None) -> int:
     try:
         from strata_control.childenv import quiet_crash_env
@@ -2465,15 +1536,28 @@ def main(argv: list[str] | None = None) -> int:
         pass
     ap = parser()
     raw = list(sys.argv[1:] if argv is None else argv)
-    a, extras = ap.parse_known_args(_install_argv(raw))
+    if raw[:1] == ["complete"]:
+        from strata_cli import completion
+        complete = argparse.ArgumentParser(prog="strata complete")
+        complete.add_argument("--shell", choices=("bash", "zsh", "fish"), default="bash")
+        sys.stdout.write(completion.script(ap, complete.parse_args(raw[1:]).shell))
+        return 0
+    if raw in (["bench"], ["tune"], ["dev"]):
+        raw.append("--help")
+    a = ap.parse_args(raw or ["status"])
     a.raw_argv = raw
-    if extras:
-        if getattr(a, "command", None) in ("launch", "connect"):
-            from strata_cli.launch import cmd as launch_cmd
-            print("strata: " + launch_cmd.unknown_option_message(a.command, extras, ap), file=sys.stderr)
-            return 2
-        ap.error("unrecognized arguments: " + " ".join(extras))
-    if getattr(a, "json", False) and a.command not in ("status", "monitor", "logs", "connection", "config"):
+    if a.command in ("start", "stop", "restart", "load", "unload", "status", "model", "cache", "config", "log"):
+        if a.command != "log" or a.log_command != "requests":
+            from strata_cli import gfx1100
+            return gfx1100.run(a)
+        a.command = "logs"
+    if a.command == "dev":
+        a.command = "status" if a.dev_command == "metrics" else a.dev_command
+    if a.command == "tune" and a.tune_command in ("timeskip", "presets"):
+        a.command = a.tune_command
+    if a.command in ("monitor", "status", "logs") and not (a.url or a.connection):
+        a.url = "http://127.0.0.1:8080"
+    if getattr(a, "json", False) and a.command not in ("status", "monitor", "logs"):
         if a.output == "jsonl":
             return _serve_error(a, "--json is one-shot only; use --output jsonl for foreground events")
         a.output = "json"

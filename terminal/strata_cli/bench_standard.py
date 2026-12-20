@@ -672,9 +672,9 @@ def _start_wait(target: Target, proc, timeout_s: float, log, log_path: Path | No
 
 
 def start_engine(ref: str, target: Target, log_path: Path, log, timeout_s: float):
-    """Start `strata serve --profile REF` as a child of this run. -> the process."""
+    """Start `strata dev serve --profile REF` as a child of this run. -> the process."""
     root = Path(__file__).resolve().parents[1]
-    command = [sys.executable, str(root / "strata.py"), "serve", "--profile", ref, "--quiet"]
+    command = [sys.executable, str(root / "strata.py"), "dev", "serve", "--profile", ref, "--quiet"]
     handle = open(log_path, "wb")
     kwargs = {}
     if os.name == "nt":

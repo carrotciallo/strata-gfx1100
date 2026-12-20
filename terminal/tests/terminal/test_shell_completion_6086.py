@@ -65,8 +65,8 @@ class ShellCompletion(unittest.TestCase):
             for command in _top_level():
                 self.assertIn(command, script, f"{shell}: {command}")
 
-    def test_the_command_is_in_strata_help(self):
-        self.assertIn("complete", _top_level())
+    def test_completion_is_hidden(self):
+        self.assertNotIn("complete", _top_level())
 
     def test_the_scripts_are_plain_text_the_shell_can_read(self):
         for shell in completion.SHELLS:
@@ -97,14 +97,14 @@ class ShellCompletion(unittest.TestCase):
             syntax = subprocess.run([_BASH, "-n", f.as_posix()], capture_output=True, text=True)
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
         top = _bash_complete(script, ["strata", ""])
-        for command in ("launch", "models", "profile", "complete", "bench"):
+        for command in ("model", "cache", "dev", "config", "bench"):
             self.assertIn(command, top)
-        self.assertEqual(_bash_complete(script, ["strata", "lau"]), ["launch"])
-        self.assertIn("--port", _bash_complete(script, ["strata", "launch", "--po"]))
-        self.assertIn("explain", _bash_complete(script, ["strata", "models", ""]))
-        self.assertEqual(sorted(_bash_complete(script, ["strata", "complete", "--shell", ""])), ["bash", "fish", "zsh"])
+        self.assertEqual(_bash_complete(script, ["strata", "loa"]), ["load"])
+        self.assertIn("--port", _bash_complete(script, ["strata", "dev", "serve", "--po"]))
+        self.assertIn("serve", _bash_complete(script, ["strata", "dev", ""]))
+        self.assertEqual(sorted(_bash_complete(script, ["strata", "dev", "serve", "--engine", ""])), ["mock", "strata"])
         # an option inside a sub-command does not offer the top-level commands
-        self.assertNotIn("launch", _bash_complete(script, ["strata", "models", "list", "--"]))
+        self.assertNotIn("model", _bash_complete(script, ["strata", "dev", "serve", "--"]))
 
 
 if __name__ == "__main__":

@@ -987,7 +987,7 @@ class EngineProcessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, mock.patch("subprocess.Popen", popen):
             proc = bs.start_engine("run.json", target, Path(temp) / "engine.log", lambda m: None, 5)
             self.assertEqual(seen["command"][1].replace("\\", "/").rsplit("/", 1)[-1], "strata.py")
-            self.assertEqual(seen["command"][2:5], ["serve", "--profile", "run.json"])
+            self.assertEqual(seen["command"][2:6], ["dev", "serve", "--profile", "run.json"])
             with mock.patch("subprocess.run") as run, mock.patch("os.killpg", create=True) as killpg:
                 bs.stop_engine(proc)
             if os.name == "nt":

@@ -25,8 +25,8 @@ def _connection(p: argparse.ArgumentParser) -> None:
     p.add_argument("--timeout", type=float, help="bounded request timeout in seconds (default 3)")
 
 
-def add_status(sp: argparse._SubParsersAction) -> None:
-    status = sp.add_parser("status", help="one read-only telemetry snapshot")
+def add_status(sp: argparse._SubParsersAction, name: str = "status") -> None:
+    status = sp.add_parser(name, help="one read-only telemetry snapshot")
     _connection(status)
     status.add_argument("--output", choices=("human", "json"), default="human")
     status.add_argument("--json", action="store_true", help="alias for --output json")
@@ -47,7 +47,7 @@ def running_launch() -> dict | None:
 
 
 def add_monitor(sp: argparse._SubParsersAction) -> None:
-    monitor = sp.add_parser("monitor", help="read-only terminal monitor: seven views (Overview ... Logs, Connect), the same as the one strata launch opens")
+    monitor = sp.add_parser("monitor", help="live terminal monitor")
     _connection(monitor)
     monitor.add_argument("--once", action="store_true", help="print one snapshot without starting the TUI")
     monitor.add_argument("--output", choices=("human", "json"), default="human")
@@ -60,8 +60,8 @@ def add_monitor(sp: argparse._SubParsersAction) -> None:
     monitor.add_argument("--requests", type=int, default=12)
 
 
-def add_logs(sp: argparse._SubParsersAction) -> None:
-    logs = sp.add_parser("logs", help="bounded redacted request activity (read only)")
+def add_logs(sp: argparse._SubParsersAction, name: str = "logs") -> None:
+    logs = sp.add_parser(name, help="bounded redacted request activity (read only)")
     _connection(logs)
     logs.add_argument("--source", choices=("runtime", "harness"), default="runtime")
     logs.add_argument("--follow", action="store_true", help="poll for new transitions until Ctrl+C")

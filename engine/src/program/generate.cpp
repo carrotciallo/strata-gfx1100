@@ -1456,8 +1456,9 @@ struct Options {
     /// `experimental-speed-projection` profile passes `--control-vector-scaled FILE:1.0 --control-vector-layer-range
     /// 4 44 --cvec-mode project --cvec-dir per-layer`.  None by default; --serve switches a loaded one per request.
     std::vector<std::pair<std::string, float>> cvec_files;
-    int cvec_first = -1, cvec_last = -1;   ///< llama.cpp's defaults: 1 .. the last layer
-    int cvec_mode = 1;                     ///< 0 = project, 1 = add (llama.cpp's default)
+    int cvec_first = -1, cvec_last = -1;   ///< llama.cpp's defaults: 1 .. the last layer (0 .. last for rank-1 abliteration LoRA)
+    int cvec_mode = 1;                     ///< 0 = project, 1 = add (llama.cpp's default; --lora defaults to 0)
+    bool cvec_mode_set = false;            ///< true when --cvec-mode was given explicitly
     int cvec_single = -1;                  ///< --cvec-dir single:L (project mode): layer L's direction everywhere
 #ifdef STRATA_WITH_LOOP
     /// Looped Qwen3.8-Flash-Next recurrent core adapter (strata/kernels/loop_adapter.hpp). Opt-in.
@@ -1651,6 +1652,8 @@ void usage() {
                  "  --draft-cap N        the widest verify window with --draft dflash2 (default by card: 8 on Strix Halo / iGPU and on desktop Blackwell cc 12.0 with 15 GB or more, 6 on other Blackwell, --spec as given elsewhere)\n"
                  "  --control-vector-scaled FILE:SCALE[,...]  a control vector GGUF on the residual stream (llama.cpp's\n"
                  "                       format; --control-vector FILE = scale 1).  --serve: requests switch it (cvec=0|1)\n"
+                 "  --lora-scaled FILE:SCALE[,...]  rank-1 abliteration LoRA GGUF (e.g. abl-L16.gguf:1.5; --lora FILE = scale 1);\n"
+                 "                       projects out the uniform lora_b direction across residual streams (implies --cvec-mode project)\n"
                  "  --control-vector-layer-range A B  the layers it follows (inclusive; default 1 .. the last)\n"
                  "  --cvec-mode add|project  h += s v (default) or h -= s (h.v) v with v unit\n"
                  "  --cvec-dir per-layer|single:L  each layer's own direction (default) or layer L's everywhere (project)\n"
@@ -3054,14 +3057,72 @@ bool load_control_vectors(const Options& o, const strata::core::ModelGeometry& g
     const int64_t L = g.n_layers, N = g.n_embd;
     std::vector<float> data((size_t) (L * N), 0.0f);
     std::vector<bool> have((size_t) L, false);
+    bool any_lora_abl = false;
+    bool any_cvec = false;
     for (const auto& [path, scale] : o.cvec_files) {
         try {
             strata::GgufFile f(path);
             const strata::MetaValue* arch = f.get("general.architecture");
+            const strata::MetaValue* gtype = f.get("general.type");
+            const strata::MetaValue* atype = f.get("adapter.type");
+            const bool is_lora = gtype != nullptr && gtype->s == "adapter" && atype != nullptr && atype->s == "lora";
+            if (is_lora) {
+                if (arch != nullptr && arch->s != "qwen4exp")
+                    std::fprintf(stderr, "strata generate: %s was made for '%s', not qwen4exp\n", path.c_str(), arch->s.c_str());
+                const strata::MetaValue* alpha_mv = f.get("adapter.lora.alpha");
+                const double alpha = (alpha_mv != nullptr && alpha_mv->is_num()) ? alpha_mv->num() : 1.0;
+                const uint64_t need = (uint64_t) N * sizeof(float);
+                const uint64_t payload = f.file_size() >= f.data_start() ? f.file_size() - f.data_start() : 0;
+                std::vector<float> ref_r;
+                double ref_nrm = 0.0;
+                int checked = 0;
+                for (const strata::TensorInfo& t : f.tensors()) {
+                    if (t.name.size() < 7 || t.name.compare(t.name.size() - 7, 7, ".lora_b") != 0) continue;
+                    if (t.type != 0 || t.elements() != (uint64_t) N) continue;
+                    if (t.offset > payload || need > payload - t.offset) {
+                        err = path + ": " + t.name + " is truncated";
+                        return false;
+                    }
+                    const float* src = reinterpret_cast<const float*>(f.tensor_data(t));
+                    double nrm2 = 0.0;
+                    for (int64_t j = 0; j < N; ++j) nrm2 += (double) src[j] * src[j];
+                    const double nrm = std::sqrt(nrm2);
+                    if (nrm <= 0.0) continue;
+                    if (ref_r.empty()) {
+                        ref_r.resize((size_t) N);
+                        for (int64_t j = 0; j < N; ++j) ref_r[(size_t) j] = -src[j];   // lora_b = -r
+                        ref_nrm = nrm;
+                    } else {
+                        double dot = 0.0;
+                        for (int64_t j = 0; j < N; ++j) dot += (double) ref_r[(size_t) j] * (-(double) src[j]);
+                        const double cos_sim = dot / (ref_nrm * nrm);
+                        if (cos_sim < 0.999) {
+                            err = path + ": non-uniform lora_b (" + t.name + ", cos=" + std::to_string(cos_sim) +
+                                  "); Strata --lora only supports rank-1 uniform-direction abliteration LoRAs";
+                            return false;
+                        }
+                    }
+                    ++checked;
+                }
+                if (ref_r.empty()) {
+                    err = path + ": no rank-1 f32 .lora_b tensor of length " + std::to_string((long long) N);
+                    return false;
+                }
+                const float eff = (float) ((double) scale * alpha);
+                for (int64_t l = 0; l < L; ++l) {
+                    for (int64_t j = 0; j < N; ++j) data[(size_t) (l * N + j)] += eff * ref_r[(size_t) j];
+                    have[(size_t) l] = true;
+                }
+                any_lora_abl = true;
+                std::fprintf(stderr, "strata generate: loaded rank-1 abliteration LoRA %s (scale=%.3g, alpha=%.3g, ||r||=%.4f, %d lora_b verified)\n",
+                             path.c_str(), scale, alpha, ref_nrm, checked);
+                continue;
+            }
             if (arch == nullptr || arch->s != "controlvector") {
-                err = path + ": not a control vector GGUF (general.architecture is not 'controlvector')";
+                err = path + ": not a control vector or rank-1 abliteration LoRA GGUF";
                 return false;
             }
+            any_cvec = true;
             const strata::MetaValue* hint = f.get("controlvector.model_hint");
             if (hint != nullptr && hint->s != "qwen4exp")
                 std::fprintf(stderr, "strata generate: %s was made for '%s', not qwen4exp\n", path.c_str(), hint->s.c_str());
@@ -3092,7 +3153,7 @@ bool load_control_vectors(const Options& o, const strata::core::ModelGeometry& g
             return false;
         }
     }
-    const int first = o.cvec_first <= 0 ? 1 : o.cvec_first;
+    const int first = o.cvec_first < 0 ? (any_lora_abl && !any_cvec ? 0 : 1) : std::max(0, o.cvec_first);
     const int last = (o.cvec_last <= 0 || o.cvec_last >= L) ? (int) L - 1 : o.cvec_last;
     const int single = o.cvec_mode == 0 ? o.cvec_single : -1;
     if (single >= 0 && (single >= L || !have[(size_t) single])) {
@@ -4662,16 +4723,22 @@ int main(int argc, char** argv) {
         else if (a == "--draft-conf") { o.draft_conf = std::clamp(std::atof(next("--draft-conf")), 0.0, 1.0); o.draft_conf_set = true; }
         else if (a == "--draft-cap") o.draft_cap = std::max(0, std::atoi(next("--draft-cap")));
         else if (a == "--control-vector") o.cvec_files.push_back({next("--control-vector"), 1.0f});
-        else if (a == "--control-vector-scaled") {
+        else if (a == "--lora") {
+            o.cvec_files.push_back({next("--lora"), 1.0f});
+            if (!o.cvec_mode_set) o.cvec_mode = 0;
+        }
+        else if (a == "--control-vector-scaled" || a == "--lora-scaled") {
+            const bool is_lora_flag = (a == "--lora-scaled");
+            if (is_lora_flag && !o.cvec_mode_set) o.cvec_mode = 0;
             // FILE:SCALE, comma-separated; the LAST colon splits, so a Windows path (C:\...) keeps its drive
-            std::stringstream list(next("--control-vector-scaled"));
+            std::stringstream list(next(a.c_str()));
             std::string item;
             while (std::getline(list, item, ',')) {
                 const size_t colon = item.rfind(':');
                 char* end = nullptr;
                 const float sc = colon == std::string::npos ? 0.0f : std::strtof(item.c_str() + colon + 1, &end);
                 if (colon == std::string::npos || colon == 0 || end == item.c_str() + colon + 1 || *end != '\0') {
-                    std::fprintf(stderr, "--control-vector-scaled: expected FILE:SCALE, got '%s'\n", item.c_str());
+                    std::fprintf(stderr, "%s: expected FILE:SCALE, got '%s'\n", a.c_str(), item.c_str());
                     return 2;
                 }
                 o.cvec_files.push_back({item.substr(0, colon), sc});
@@ -4686,6 +4753,7 @@ int main(int argc, char** argv) {
             if (m == "project") o.cvec_mode = 0;
             else if (m == "add") o.cvec_mode = 1;
             else { std::fprintf(stderr, "--cvec-mode: add or project, got '%s'\n", m.c_str()); return 2; }
+            o.cvec_mode_set = true;
         }
         else if (a == "--cvec-dir") {
             const std::string d = next("--cvec-dir");

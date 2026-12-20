@@ -172,6 +172,8 @@ def main() -> int:
         if t.name.startswith(drop_prefix) or t.name == "per_layer_token_embd.weight":
             continue
         data = t.data
+        while data.ndim > 1 and data.shape[0] == 1:
+            data = data.reshape(data.shape[1:])
         if t.name in splits:
             rows = int(t.shape[1]) if len(t.shape) > 1 else 1
             if rows <= 0:

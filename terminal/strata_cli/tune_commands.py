@@ -505,7 +505,7 @@ def presets_command(a: argparse.Namespace) -> int:
         if cmd == "apply":
             p = presets.activate_preset(a.preset)
             return _print({"preset": _summary(p), "notice": presets.notice(p)}, machine,
-                          f"'{p['name']}' is now active. It is used the next time the model starts. Undo: strata presets undo {p['id'][:8]}")
+                          f"'{p['name']}' is now active. It is used the next time the model starts. Undo: strata tune presets undo {p['id'][:8]}")
         if cmd == "rename":
             p = presets.rename(a.preset, a.name)
             return _print({"preset": _summary(p)}, machine, f"Renamed to '{p['name']}'.")
@@ -533,7 +533,7 @@ def presets_command(a: argparse.Namespace) -> int:
         if cmd == "import":
             data = json.loads(Path(a.file).read_text(encoding="utf-8-sig"))
             p = presets.import_preset(data)
-            return _print({"preset": _summary(p)}, machine, f"Imported '{p['name']}'. Apply it with: strata presets apply {p['id'][:8]}")
+            return _print({"preset": _summary(p)}, machine, f"Imported '{p['name']}'. Apply it with: strata tune presets apply {p['id'][:8]}")
         if cmd == "recheck":
             return _recheck(a, machine)
     except presets.PresetError as e:
