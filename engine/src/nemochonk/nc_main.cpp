@@ -130,7 +130,7 @@ void print_usage() {
         "  --expert-profile P     Hot-expert preload profile: auto | off | PATH (default: auto)\n"
         "  --overlap 0|1          Shortcut MoE CPU/GPU overlap (default: 1)\n"
         "  --cpu-threads N        AVX2 CPU cold-expert threads (default: auto)\n"
-        "  --temp F               Sampling temperature (default: 0.0 greedy; recommended: 1.0)\n"
+        "  --temp F               Sampling temperature (default: 1.0, the model card value; 0 = greedy)\n"
         "  --top-p F              Top-p nucleus sampling (default: 1.0)\n"
         "  --min-p F              Min-p threshold (default: 0.005)\n"
         "  --top-k N              Top-k cutoff (default: 0 = off)\n"
@@ -313,7 +313,7 @@ int run_serve(NcEngine& eng, const NcEngineOpts& opts) {
             }
             if (max_new < 0) max_new = 0;
 
-            float temp = 0.0f, top_p = 1.0f, min_p = 0.005f;
+            float temp = 1.0f, top_p = 1.0f, min_p = 0.005f;
             int top_k = 0;
             uint64_t seed = 42;
             bool prefill_only = false;
@@ -740,7 +740,7 @@ int main(int argc, char** argv) {
     bool explicit_gpu_ids = false;
     bool peer_auto = false;
     int num_gpus_flag = -1;
-    float temp = 0.0f, top_p = 1.0f, min_p = 0.005f;
+    float temp = 1.0f, top_p = 1.0f, min_p = 0.005f;
     int top_k = 0;
     uint64_t seed = 42;
     bool do_info = false, do_bench = false, do_serve = false;

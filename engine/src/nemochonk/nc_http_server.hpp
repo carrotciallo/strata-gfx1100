@@ -52,8 +52,8 @@ struct NcHttpServerConfig {
     int port = 8080;
     std::string served_model_name;
     std::string default_reasoning_effort = "low";
-    float default_temp = 0.0f;
-    float default_top_p = 0.95f;
+    float default_temp = 1.0f;
+    float default_top_p = 1.0f;
     float default_min_p = 0.005f;
     int default_top_k = 0;
     uint64_t default_seed = 42;
