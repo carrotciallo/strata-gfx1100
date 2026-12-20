@@ -952,6 +952,32 @@ inline int run_openai_http_server(NcEngine& eng,
             nc_close_sock(cli);
             continue;
         }
+        // A stream opens before the pictures and the prefill, so the client sees the reply start at once (a long
+        // prompt prefills for tens of seconds). A later failure goes out as an SSE error event.
+        bool client_alive = true;
+        if (stream) {
+            std::string sse_hdr =
+                "HTTP/1.1 200 OK\r\n"
+                "Content-Type: text/event-stream; charset=utf-8\r\n"
+                "Cache-Control: no-cache\r\n"
+                "X-Accel-Buffering: no\r\n" +
+                cors_hdrs +
+                "Connection: close\r\n\r\n";
+            client_alive = send_str(cli, sse_hdr);
+            if (client_alive) {
+                std::ostringstream c0;
+                c0 << "data: {\"id\":\"" << comp_id << "\",\"object\":\"chat.completion.chunk\",\"created\":"
+                   << created_ts << ",\"model\":\"" << json_escape(model_id)
+                   << "\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n";
+                client_alive = send_str(cli, c0.str());
+            }
+        }
+        auto send_failure = [&]() {
+            const std::string body = "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}";
+            if (stream) send_str(cli, "data: " + body + "\n\ndata: [DONE]\n\n");
+            else send_json_response(cli, 500, "Internal Server Error", body, cors_hdrs);
+            nc_close_sock(cli);
+        };
         {
             // Encode only the pictures whose rows the cached prefix does not hold.
             int skip_rows = 0;
@@ -971,8 +997,7 @@ inline int run_openai_http_server(NcEngine& eng,
                 start += pic.n_rows;
             }
             if (!err.empty()) {
-                send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
-                nc_close_sock(cli);
+                send_failure();
                 continue;
             }
             eng.set_pending_embeddings(std::move(rows));
@@ -992,22 +1017,19 @@ inline int run_openai_http_server(NcEngine& eng,
             TekkenTokenizer::ID_EOS, TekkenTokenizer::ID_INST_END);
         if (split_pos > cache_n && split_pos < (int)prompt_ids.size()) {
             if (!eng.forward_tokens(prompt_ids.data() + cache_n, split_pos - cache_n, false, nullptr, nullptr, err)) {
-                send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
-                nc_close_sock(cli);
+                send_failure();
                 continue;
             }
             eng.save_prefix_checkpoint();
             if (!eng.forward_and_sample(prompt_ids.data() + split_pos, (int)prompt_ids.size() - split_pos,
                                         temp, top_p, min_p, top_k, rng(), &next_id, err)) {
-                send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
-                nc_close_sock(cli);
+                send_failure();
                 continue;
             }
         } else {
             if (!eng.forward_and_sample(prompt_ids.data() + cache_n, delta_n,
                                         temp, top_p, min_p, top_k, rng(), &next_id, err)) {
-                send_json_response(cli, 500, "Internal Server Error", "{\"error\":{\"message\":\"" + json_escape(err) + "\",\"type\":\"server_error\"}}", cors_hdrs);
-                nc_close_sock(cli);
+                send_failure();
                 continue;
             }
         }
@@ -1015,24 +1037,6 @@ inline int run_openai_http_server(NcEngine& eng,
         double pp_ms = std::chrono::duration<double, std::milli>(t_pp1 - t_pp0).count();
         if ((int)prompt_ids.size() >= 16) eng.save_prefix_checkpoint();
 
-        bool client_alive = true;
-        if (stream) {
-            std::string sse_hdr =
-                "HTTP/1.1 200 OK\r\n"
-                "Content-Type: text/event-stream; charset=utf-8\r\n"
-                "Cache-Control: no-cache\r\n"
-                "X-Accel-Buffering: no\r\n" +
-                cors_hdrs +
-                "Connection: close\r\n\r\n";
-            client_alive = send_str(cli, sse_hdr);
-            if (client_alive) {
-                std::ostringstream c0;
-                c0 << "data: {\"id\":\"" << comp_id << "\",\"object\":\"chat.completion.chunk\",\"created\":"
-                   << created_ts << ",\"model\":\"" << json_escape(model_id)
-                   << "\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n";
-                client_alive = send_str(cli, c0.str());
-            }
-        }
 
         eng.reset_stats();
         auto t_tg0 = std::chrono::steady_clock::now();
