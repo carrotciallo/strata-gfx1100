@@ -3979,8 +3979,13 @@ static bool pp890_own_pair(int gu_type, int d_type) {
 }
 static bool pp890_takes_pair(int gu_type, int d_type) {
     if (!pp890_moe_on()) return false;
+    static const bool allow_q4k_d = [] {
+        const char* v = std::getenv("STRATA_PP890_Q4K_DOWN");
+        return v != nullptr && v[0] == '1' && v[1] == '\0';
+    }();
     const bool gu_ok = gu_type == T_IQ1_M || gu_type == T_IQ2_XXS || gu_type == T_IQ2_XS || gu_type == T_IQ2_S || gu_type == T_IQ3_XXS || gu_type == T_IQ3_S || gu_type == T_IQ4_XS;
-    const bool d_ok = d_type == T_IQ1_M || d_type == T_IQ2_XXS || d_type == T_IQ2_XS || d_type == T_IQ2_S || d_type == T_IQ3_XXS || d_type == T_IQ3_S || d_type == T_IQ4_XS || d_type == T_IQ4_NL;
+    const bool d_ok = d_type == T_IQ1_M || d_type == T_IQ2_XXS || d_type == T_IQ2_XS || d_type == T_IQ2_S || d_type == T_IQ3_XXS || d_type == T_IQ3_S || d_type == T_IQ4_XS || d_type == T_IQ4_NL ||
+                      (allow_q4k_d && d_type == T_Q4_K);
     return gu_ok && d_ok && D_ROWS_K % 256 == 0;
 }
 // once per distinct pair: which kernels STRATA_PP890_MOE puts a layer's experts on (stderr)
